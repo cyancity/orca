@@ -1,4 +1,6 @@
 // @vitest-environment happy-dom
+import { readFileSync } from 'node:fs'
+import { resolve } from 'node:path'
 import { act } from 'react'
 import { cleanup, fireEvent, render } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
@@ -400,5 +402,16 @@ describe('AgentNeedsYouBeacon live store subscriptions', () => {
       holdSpy.mockRestore()
       subscribeSpy.mockRestore()
     }
+  })
+
+  it('preserves size container-type on structured chat panes and prevents narrow top-center overflow', () => {
+    const css = readFileSync(resolve(import.meta.dirname, 'agent-needs-you-beacon.css'), 'utf8')
+    expect(css).not.toContain('container: chat-top-beacon-pane / inline-size')
+    expect(css).toContain('container-name: chat-top-beacon-pane')
+    expect(css).toContain(':not([data-native-chat-size-container])')
+    expect(css).toMatch(
+      /\[data-native-chat-top-center\]\s+\[data-bot-home-banner\][^}]*min-width:\s*0/
+    )
+    expect(css).toMatch(/\[data-agent-needs-you-beacon\][^}]*flex-shrink:\s*0/)
   })
 })

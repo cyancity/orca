@@ -16,11 +16,13 @@
   top: auto;
   left: auto;
   translate: none;
+  min-width: 0;
   max-width: none;
 }
 
 [data-agent-needs-you-beacon] {
   display: none;
+  flex-shrink: 0;
   align-items: center;
   gap: 6px;
   height: 32px;
@@ -67,7 +69,17 @@
 
 .native-chat-appearance:has(> .pane-title-bar > [data-native-chat-top-center]),
 .native-chat-appearance:has(> .contents > .pane-title-bar > [data-native-chat-top-center]) {
-  container: chat-top-beacon-pane / inline-size;
+  container-name: chat-top-beacon-pane;
+}
+
+/* Preserve container-type: size on structured chats (used by cqh approval docks). */
+.native-chat-appearance:not([data-native-chat-size-container]):has(
+    > .pane-title-bar > [data-native-chat-top-center]
+  ),
+.native-chat-appearance:not([data-native-chat-size-container]):has(
+    > .contents > .pane-title-bar > [data-native-chat-top-center]
+  ) {
+  container-type: inline-size;
 }
 
 /* Hide the beacon below 220px so it stays clear of the right-side pane action buttons. */
