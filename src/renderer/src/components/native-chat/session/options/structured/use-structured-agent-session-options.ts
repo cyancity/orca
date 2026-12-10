@@ -22,6 +22,8 @@ import { useHostModelCatalogUpgrade } from '../catalog/use-host-model-catalog-up
 import { useNativeChatCliUpdate } from '../../../host-access/native-chat-cli-update'
 import { useStructuredAgentSessionOptionState } from './use-structured-agent-session-option-state'
 import { agentSessionWriteFailureText } from '../../../messages/notices/agent-session-write-notice-text'
+import { useAppStore } from '@/store/index'
+import { explicitStructuredLaunchSeedOptions } from '../../../../../../../shared/native-chat/input/session-options/native-chat-session-option-defaults'
 import {
   flushStructuredSessionSelectionOptions,
   holdStructuredAgentSessionLaunchOption
@@ -84,11 +86,17 @@ export function useStructuredAgentSessionOptions(args: StructuredAgentSessionOpt
     interactionReadyRef.current = acceptsPicks
     lockSnapshotRef.current = lockSnapshot
   })
+  const localFallbackDefaultModel = useAppStore((state) =>
+    target.kind === 'local' && !args.savedDefaultModel
+      ? explicitStructuredLaunchSeedOptions(state.settings, agent)?.model
+      : undefined
+  )
+  const fallbackDefaultModel = args.savedDefaultModel ?? localFallbackDefaultModel
   const renderedView = optionView(optionState, launchSeedOptions, launch?.explicitOptions)
   const optionSnapshot = structuredAgentSessionOptionAvailability({
     controller,
     view: renderedView,
-    snapshot: lockSnapshot(structuredAgentSessionShownSnapshot(renderedView)),
+    snapshot: lockSnapshot(structuredAgentSessionShownSnapshot(renderedView, fallbackDefaultModel)),
     ready: acceptsPicks,
     providerStarting,
     isCurrentContext
@@ -160,14 +168,27 @@ export function useStructuredAgentSessionOptions(args: StructuredAgentSessionOpt
       return {
         snapshot: lockSnapshotRef.current(
           structuredAgentSessionShownSnapshot(
-            optionView(optionStateRef.current, launchSeedOptions, launch?.explicitOptions)
+            optionView(optionStateRef.current, launchSeedOptions, launch?.explicitOptions),
+            fallbackDefaultModel
           )
         )
       }
     },
-    [launch?.explicitOptions, launchSeedOptions, optionStateRef, optionView, setStructuredOption]
+    [
+      fallbackDefaultModel,
+      launch?.explicitOptions,
+      launchSeedOptions,
+      optionStateRef,
+      optionView,
+      setStructuredOption
+    ]
   )
   const { demandModelCatalog } = hostCatalog
+  const catalogLoadFailed = optionState.catalogLoadFailed === true
+  const retryModelCatalog = useCallback(() => {
+    demandModelCatalog()
+    rereadOptions()
+  }, [demandModelCatalog, rereadOptions])
   // The updated CLI lists the models it was too old for.
   const cliUpdate = useNativeChatCliUpdate(target, agent, demandModelCatalog)
   const cliUpdateModels = cliUpdate?.update?.models
@@ -182,6 +203,7 @@ export function useStructuredAgentSessionOptions(args: StructuredAgentSessionOpt
     () => ({
       getSnapshot: () => optionSnapshot,
       demandModelCatalog,
+      ...(catalogLoadFailed ? { catalogLoadFailed: true, retryModelCatalog } : {}),
       ...(cliUpdateAgent && cliUpdateModels && startCliUpdate && openCliUpdateFailure
         ? {
             cliUpdate: {
@@ -203,6 +225,8 @@ export function useStructuredAgentSessionOptions(args: StructuredAgentSessionOpt
       setOption,
       optionSnapshot,
       demandModelCatalog,
+      catalogLoadFailed,
+      retryModelCatalog,
       writer,
       cliUpdateAgent,
       cliUpdateModels,

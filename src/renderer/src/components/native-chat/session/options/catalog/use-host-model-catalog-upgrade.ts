@@ -31,6 +31,7 @@ import {
 } from '@/runtime/native-chat/host-capabilities/structured-agent-session-host-capability'
 import type { StructuredAgentSessionOptionRecord } from '../../../../../../../shared/agent-session/options/reconciliation/structured-agent-session-option-state'
 import {
+  HOST_MODEL_LISTING_WAIT_TIMEOUT_MS,
   isHostModelListingWaitInFlight,
   joinHostModelListingWait
 } from '../../../../../../../shared/agent-session/options/model-catalog/host-model-listing-waits'
@@ -38,6 +39,9 @@ import { usesModelSpecificAcpEfforts } from '../../../../../../../shared/agent-s
 import { AGENT_SESSION_MODEL_EFFORT_DISCOVERY_CAPABILITY } from '../../../../../../../shared/agent-session/capabilities/structured-agent-session-surface-capabilities'
 
 const subscribeToNothing = (): (() => void) => () => {}
+
+/** Explicit timeout for the initial non-waiting catalog snapshot read so a hung RPC cannot stall the picker. */
+export const HOST_MODEL_CATALOG_READ_TIMEOUT_MS = 15_000
 
 /** Warm visible chats from the host catalog and share one listing wait per chat. Recheck held unavailability on agent changes, focus and turn edges. */
 export function useHostModelCatalogUpgrade(args: {
@@ -61,6 +65,9 @@ export function useHostModelCatalogUpgrade(args: {
   reportedUnpickedModel?: boolean
   /** The host runs the chat's agent: a reason its start gave ends with it. */
   providerRunning?: boolean
+  /** Override timeouts in tests; defaults bound initial reads and shared listing waits. */
+  readTimeoutMs?: number
+  listingWaitTimeoutMs?: number
   /** A listing landed after the chat's options were read, which answered without it. */
   onListingLanded?: () => void
   receiveCatalog: (
@@ -77,9 +84,11 @@ export function useHostModelCatalogUpgrade(args: {
     agent,
     enabled,
     fence,
+    listingWaitTimeoutMs = HOST_MODEL_LISTING_WAIT_TIMEOUT_MS,
     newLaunch,
     onListingLanded,
     optionCatalog,
+    readTimeoutMs = HOST_MODEL_CATALOG_READ_TIMEOUT_MS,
     sessionId,
     target,
     updateOptionState,
@@ -205,6 +214,30 @@ export function useHostModelCatalogUpgrade(args: {
       receiver.current(catalog, settled ? 'settled' : event)
     }
     let leave: (() => void) | null = null
+    let readTimer: ReturnType<typeof setTimeout> | undefined
+    const readBounded = (
+      waitForListing: boolean,
+      timeoutMs: number
+    ): Promise<AgentSessionModelCatalogResult> =>
+      new Promise<AgentSessionModelCatalogResult>((resolve, reject) => {
+        const timer =
+          timeoutMs > 0 && Number.isFinite(timeoutMs)
+            ? setTimeout(() => reject(new Error('model_catalog_read_timeout')), timeoutMs)
+            : undefined
+        if (!waitForListing) {
+          readTimer = timer
+        }
+        read(waitForListing).then(
+          (result) => {
+            clearTimeout(timer)
+            resolve(result)
+          },
+          (error) => {
+            clearTimeout(timer)
+            reject(error)
+          }
+        )
+      })
     const waitForListing = (): void => {
       recordingWait.current = waitRecords ? waitKey : null
       leave = joinHostModelListingWait(
@@ -213,20 +246,22 @@ export function useHostModelCatalogUpgrade(args: {
         (catalog) => {
           apply(
             catalog,
-            catalog !== null && !catalog.listingInProgress && catalog.origin !== 'unknown',
+            catalog === null || (!catalog.listingInProgress && catalog.origin !== 'unknown'),
             'progress',
             waitRecords
           )
           if (catalog && catalog.origin !== 'unknown' && !catalog.listingInProgress) {
             onListingLanded?.()
           }
-        }
+        },
+        undefined,
+        listingWaitTimeoutMs
       )
     }
     if (isHostModelListingWaitInFlight(waitKey)) {
       // Register a newly chosen target with the host's shared in-flight discovery.
       if (selectedModel) {
-        void read(false)
+        void readBounded(false, readTimeoutMs)
           .then((catalog) => apply(catalog))
           .catch(() => {})
       }
@@ -238,7 +273,7 @@ export function useHostModelCatalogUpgrade(args: {
       )
       waitForListing()
     } else {
-      void read(false)
+      void readBounded(false, readTimeoutMs)
         .then((catalog) => {
           if (stale) {
             return
@@ -251,12 +286,13 @@ export function useHostModelCatalogUpgrade(args: {
         })
         .catch(() => {
           if (!stale) {
-            apply(null)
+            apply(null, true)
           }
         })
     }
     return () => {
       stale = true
+      clearTimeout(readTimer)
       leave?.()
     }
   }, [
@@ -265,9 +301,11 @@ export function useHostModelCatalogUpgrade(args: {
     catalogVersion,
     enabled,
     fence,
+    listingWaitTimeoutMs,
     newLaunch,
     onListingLanded,
     optionCatalog,
+    readTimeoutMs,
     reportedUnpickedModel,
     rereads,
     running,

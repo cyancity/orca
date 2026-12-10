@@ -7,6 +7,7 @@ import {
   structuredAgentSessionOptionSnapshot,
   structuredAgentSessionDescribedModel
 } from './structured-agent-session-option-snapshot'
+import { unlistedModelLabel } from '../model-catalog/model-id-label'
 import type { SessionOptionDescriptor } from '../../../native-chat/input/native-chat-session-options'
 import {
   cloneStructuredAgentSessionOptionRecord,
@@ -65,10 +66,37 @@ export function structuredAgentSessionOptionView(
 }
 
 export function structuredAgentSessionShownSnapshot(
-  state: StructuredAgentSessionOptionState
+  state: StructuredAgentSessionOptionState,
+  savedDefaultModel?: string
 ): SessionOptionDescriptor[] {
   const view = structuredAgentSessionOptionView(state, undefined, {})
-  const snapshot = structuredAgentSessionOptionSnapshot(view)
+  let snapshot = structuredAgentSessionOptionSnapshot(view)
+  const trimmedDefault = savedDefaultModel?.trim()
+  if (trimmedDefault && view.catalogLoadFailed === true) {
+    snapshot = snapshot.map((descriptor) =>
+      descriptor.id === 'model' &&
+      descriptor.kind.type === 'select' &&
+      !descriptor.kind.currentValue &&
+      descriptor.kind.choices.length === 0
+        ? {
+            ...descriptor,
+            valueSource: 'default',
+            disabledReason: undefined,
+            kind: {
+              ...descriptor.kind,
+              currentValue: trimmedDefault,
+              choices: [
+                {
+                  value: trimmedDefault,
+                  label: unlistedModelLabel(view.record.agent, trimmedDefault),
+                  description: trimmedDefault
+                }
+              ]
+            }
+          }
+        : descriptor
+    )
+  }
   const modelOption = snapshot.find((descriptor) => descriptor.id === 'model')
   const model = modelOption?.kind.currentValue
   const descriptor = snapshot.find((entry) => entry.id === 'effort')
