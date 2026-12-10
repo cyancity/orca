@@ -35,6 +35,8 @@ import {
   decodeStructuredAgentSessionOptionValue,
   encodeStructuredAgentSessionOptionValue
 } from './selection/structured-agent-session-option-codec'
+import { settleStructuredAgentSessionBuiltinCatalog } from './model-catalog/structured-agent-session-catalog-settle'
+export { settleStructuredAgentSessionBuiltinCatalog }
 
 /** Child permission choices are live-host reports, absent on older hosts. */
 export type StructuredAgentSessionOptionState = AgentSessionChildPermissionFields & {
@@ -70,6 +72,8 @@ export type StructuredAgentSessionOptionState = AgentSessionChildPermissionField
   listingInProgress?: boolean
   /** The latest listing failed because the agent isn't signed in, so no models can show yet. */
   catalogSignedOut?: boolean
+  /** The host model list failed, timed out, or came back empty while no models are available. */
+  catalogLoadFailed?: boolean
   fastModeRestricted?: boolean
 }
 
@@ -87,18 +91,6 @@ export function createStructuredAgentSessionOptionState(
   }
 }
 
-/** A missing/failed/old-host list enables built-in controls but names no model until a host/session list does. */
-export function settleStructuredAgentSessionBuiltinCatalog(
-  state: StructuredAgentSessionOptionState,
-  listingInProgress = state.listingInProgress
-): StructuredAgentSessionOptionState {
-  const catalogSource =
-    state.catalogSource === 'seed' && !listingInProgress ? 'builtin' : state.catalogSource
-  return catalogSource === state.catalogSource && state.listingInProgress === listingInProgress
-    ? state
-    : { ...state, catalogSource, listingInProgress }
-}
-
 /** Install models only; no record writes or committed picks until an options result confirms them. */
 export function applyStructuredAgentSessionModelCatalog(
   state: StructuredAgentSessionOptionState,
@@ -110,7 +102,11 @@ export function applyStructuredAgentSessionModelCatalog(
   const listingInProgress = catalog.listingInProgress === true
   const catalogSignedOut = catalog.unavailable?.reason === 'notSignedIn'
   if (Boolean(state.catalogSignedOut) !== catalogSignedOut) {
-    state = { ...state, catalogSignedOut }
+    state = {
+      ...state,
+      catalogSignedOut,
+      ...(catalogSignedOut ? { catalogLoadFailed: undefined } : {})
+    }
   }
   const catalogNamesConfiguredModel =
     catalog.origin === 'unknown' || catalog.unavailable
@@ -132,7 +128,11 @@ export function applyStructuredAgentSessionModelCatalog(
           discoveredModel(model, catalog.fastModeSupport?.supported === true, state.record.agent)
         )
   if (catalog.origin === 'unknown' || (!installed && models.length === 0)) {
-    return settleStructuredAgentSessionBuiltinCatalog(state)
+    return settleStructuredAgentSessionBuiltinCatalog(
+      state,
+      listingInProgress,
+      !listingInProgress && !catalogSignedOut ? true : undefined
+    )
   }
   // Only new launches may name the listing default; use host evidence, or agent knowledge for old hosts. Reopened chats may retain another model.
   const namesDefault =
@@ -141,6 +141,7 @@ export function applyStructuredAgentSessionModelCatalog(
   const verifiedModelIds = listingVerifiedModelIds(state.verifiedModelIds, catalog, models)
   return {
     ...state,
+    catalogLoadFailed: undefined,
     // Real-listing defaults are nameable but provisional, never confirmed picks.
     catalog: {
       ...(state.catalogSource === 'live' ? (state.catalog ?? seed) : seed),
@@ -214,6 +215,7 @@ export function applyStructuredAgentSessionOptions(
     reportedEffort: state.record.agent === 'pi' ? current.reportedEffort : undefined,
     fallbackModel: current.fallbackModel,
     catalog: keepCatalog ? state.catalog : answeredCatalog,
+    ...(!keepCatalog && answeredCatalog.models.length > 0 ? { catalogLoadFailed: undefined } : {}),
     fastModeRestricted:
       installed &&
       result.fastModeSupport?.supported === false &&
