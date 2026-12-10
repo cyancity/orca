@@ -26536,6 +26536,17 @@
     },
     "messageTime": {
       "yesterday": "昨天 {{time}}"
+    },
+    "needsYouBeacon": {
+      "jumpSingle": "{{count}} 项待你处理：跳转到 {{title}}",
+      "openList": "{{count}} 项待你处理：查看等待中的 Agent",
+      "idle": "暂无待你处理的 Agent",
+      "jumpTooltip": "跳转到 {{title}}",
+      "empty": "当前没有待你处理的会话",
+      "viewActivity": "活动",
+      "heading": "待你处理",
+      "botItemsCount_one": "{{count}} 项待你处理",
+      "botItemsCount_other": "{{count}} 项待你处理"
     }
   },
   "quitAndStopAllSessions": {

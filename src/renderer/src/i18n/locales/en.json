@@ -28486,6 +28486,17 @@
       "removedOne": "1 hidden character removed ({{kinds}}). Hidden characters can carry instructions you can't see.",
       "removedMany": "{{count}} hidden characters removed ({{kinds}}). Hidden characters can carry instructions you can't see.",
       "listSeparator": ", "
+    },
+    "needsYouBeacon": {
+      "jumpSingle": "{{count}} needs you: jump to {{title}}",
+      "openList": "{{count}} needs you: show waiting agents",
+      "idle": "No agents need you",
+      "jumpTooltip": "Jump to {{title}}",
+      "empty": "Nothing needs you right now",
+      "viewActivity": "Activity",
+      "heading": "Needs you",
+      "botItemsCount_one": "{{count}} item needs you",
+      "botItemsCount_other": "{{count}} items need you"
     }
   },
   "quitAndStopAllSessions": {
