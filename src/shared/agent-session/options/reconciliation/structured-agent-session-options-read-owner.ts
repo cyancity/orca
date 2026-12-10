@@ -271,7 +271,8 @@ export function createStructuredAgentSessionOptionsReadOwner(
               )
             : settleStructuredAgentSessionBuiltinCatalog(
                 { ...current, catalogNamesConfiguredModel: undefined },
-                false
+                false,
+                true
               )
         )
       )

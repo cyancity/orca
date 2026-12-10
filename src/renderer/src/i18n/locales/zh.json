@@ -20544,6 +20544,7 @@
         "permissionAppliesNextMessage": "{{saved}} 从下一条消息起生效；当前使用 {{active}}",
         "modelAndEffort": "模型和推理强度",
         "modelsLoading": "正在加载模型…",
+        "modelsLoadFailed": "模型列表未能加载，可重试。",
         "signInForModels": "登录以查看你可以使用的模型",
         "draftNotSaved": "此草稿尚未保存成功，Orca 会继续尝试",
         "imageNotBroughtBack": "无法随此草稿恢复 {{name}}，请重新附加或将其移除",

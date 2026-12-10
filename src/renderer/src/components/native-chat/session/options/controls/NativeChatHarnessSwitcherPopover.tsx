@@ -1,5 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
+import { Button } from '@/components/ui/button'
 import { Command, CommandList } from '@/components/ui/command'
+import { retryAgentPickerCatalog } from '../../../../agent/agent-launch-picker-acquisition'
 import { useTranslate } from '@/i18n/use-translate'
 import { runtimeEnvironmentById } from '@/runtime/hosts/runtime-environment-catalog-index'
 import { useAppStateValue } from '@/store/retained-views/app-state-view'
@@ -82,6 +84,8 @@ type NativeChatHarnessSwitcherPopoverProps = {
   options: readonly SessionOptionDescriptor[]
   pendingIds: ReadonlySet<string>
   cliUpdate?: SessionOptionsCliUpdate
+  catalogLoadFailed?: boolean
+  onRetryCatalog?: () => void
   onSetOption: (descriptor: SessionOptionDescriptor, value: SessionOptionValue) => void
   onClose: () => void
   onNotePick: () => void
@@ -94,6 +98,8 @@ function HarnessSwitcherBody({
   options,
   pendingIds,
   cliUpdate,
+  catalogLoadFailed,
+  onRetryCatalog,
   onSetOption,
   onClose,
   onNotePick,
@@ -205,6 +211,12 @@ function HarnessSwitcherBody({
       return saved
     })
   }
+  const activeEntry = entries.find((entry) => entry.agent === activeAgent)
+  const showCatalogFailed =
+    Boolean(catalogLoadFailed) &&
+    (!activeEntry ||
+      activeEntry.catalog.origin === 'unknown' ||
+      activeEntry.catalog.models.length === 0)
   return (
     <AgentLaunchPickerDropdown
       entries={chatEntries}
@@ -220,6 +232,34 @@ function HarnessSwitcherBody({
       onClose={close}
       footer={
         <>
+          {showCatalogFailed ? (
+            <div
+              className="flex min-h-9 shrink-0 items-center gap-2 border-t border-border px-3 py-1.5 text-xs text-muted-foreground"
+              role="status"
+            >
+              <span className="min-w-0 flex-1">
+                {t(
+                  'components.native-chat.composer.modelsLoadFailed',
+                  'Couldn’t load the model list. You can retry.'
+                )}
+              </span>
+              {onRetryCatalog || activeEntry?.ownerKey ? (
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="xs"
+                  onClick={() => {
+                    onRetryCatalog?.()
+                    if (activeEntry?.ownerKey) {
+                      retryAgentPickerCatalog(activeEntry.ownerKey, activeAgent)
+                    }
+                  }}
+                >
+                  {t('agentPicker.retryModels', 'Retry')}
+                </Button>
+              ) : null}
+            </div>
+          ) : null}
           {cliUpdate && needsUpdate?.length ? (
             <div className="shrink-0 border-t border-border p-1">
               <Command>

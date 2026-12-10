@@ -12,7 +12,8 @@ import { useStructuredAgentSessionHostExecution } from '@/components/native-chat
 
 export function useNativeChatStructuredSessionController(
   props: Omit<NativeChatStructuredViewProps, 'mode'>,
-  provisionalLaunch: ReturnType<typeof useNativeChatProvisionalLaunch>
+  provisionalLaunch: ReturnType<typeof useNativeChatProvisionalLaunch>,
+  chatBot?: { agent: string; launch?: { model?: string } } | null
 ) {
   // The host's own word on whether the provider child has answered startup yet.
   const hostExecution = useStructuredAgentSessionHostExecution(props.sessionId, props.target)
@@ -37,7 +38,10 @@ export function useNativeChatStructuredSessionController(
     providerRunning: hostExecution.phase === 'ready',
     rewind: rewindHost,
     transportEnabled: provisionalLaunch.transportEnabled,
-    ...(provisionalLaunch.launch ? { launch: provisionalLaunch.launch } : {})
+    ...(provisionalLaunch.launch ? { launch: provisionalLaunch.launch } : {}),
+    ...(chatBot?.agent === activeAgent && chatBot.launch?.model
+      ? { savedDefaultModel: chatBot.launch.model }
+      : {})
   })
   return { hostExecution, paneKey, composerRef, questionAnswerInputRef, focusComposer, controller }
 }
