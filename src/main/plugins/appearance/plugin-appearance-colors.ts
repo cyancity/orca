@@ -55,6 +55,7 @@ export function preparePluginAppearanceColors(
   const palettes = (current.terminalPluginPalettes ?? []).filter(
     (entry) => entry.id !== id && selected.has(entry.id)
   )
+  const keepSystem = current.theme === 'system'
   const registration = { id, pluginKey, pluginName, label: `${pluginName} (${app.base})` }
   return {
     app: {
@@ -64,11 +65,11 @@ export function preparePluginAppearanceColors(
     },
     terminal: { ...terminal, ...registration },
     settings: {
-      theme: app.base,
+      ...(keepSystem ? {} : { theme: app.base }),
       [`pluginAppTheme${slot}`]: id,
       [`editorTheme${slot}`]: id,
       [`terminalTheme${slot}`]: id,
-      terminalUseSeparateLightTheme: true,
+      ...(!keepSystem || app.base === 'light' ? { terminalUseSeparateLightTheme: true } : {}),
       [TERMINAL_COLOR_OVERRIDES_SETTING[app.base]]: undefined,
       terminalPluginPalettes: [...palettes, { id, colors: terminal.terminal }]
     }
