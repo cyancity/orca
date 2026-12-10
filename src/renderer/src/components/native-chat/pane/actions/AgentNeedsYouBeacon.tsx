@@ -1,4 +1,4 @@
-import { useMemo, useState, useSyncExternalStore } from 'react'
+import { memo, useMemo, useState, useSyncExternalStore } from 'react'
 import { ArrowUpRight, CircleHelp, UserPlus } from 'lucide-react'
 import { AgentTypeIcon } from '@/components/agent/icons/agent-type-icon'
 import { AgentStateDot } from '@/components/agent/status/AgentStateDot'
@@ -19,11 +19,13 @@ import {
   collectAgentNeedsYouItems,
   formatNeedsYouBadgeCount,
   openNeedsYouActivityView,
-  type AgentNeedsYouItem
+  type AgentNeedsYouItem,
+  type AgentNeedsYouSummary
 } from './agent-needs-you-beacon'
 import './agent-needs-you-beacon.css'
 
 const NO_BOTS: readonly Bot[] = []
+const EMPTY_SUMMARY: AgentNeedsYouSummary = { items: [], totalCount: 0 }
 
 function BeaconAvatar({
   item,
@@ -72,7 +74,7 @@ function BeaconRowStatusGlyph({ item }: { item: AgentNeedsYouItem }): React.JSX.
   return <CircleHelp className="size-3 shrink-0 text-agent-question" aria-hidden />
 }
 
-export function AgentNeedsYouBeaconView({
+export const AgentNeedsYouBeaconView = memo(function AgentNeedsYouBeaconView({
   items,
   totalCount,
   currentAgent,
@@ -250,7 +252,7 @@ export function AgentNeedsYouBeaconView({
       </PopoverContent>
     </Popover>
   )
-}
+})
 
 export function AgentNeedsYouBeacon({
   currentAgent,
@@ -262,24 +264,26 @@ export function AgentNeedsYouBeacon({
   hideWhenIdle?: boolean
 }): React.JSX.Element | null {
   const t = useTranslate()
-  const { allThreads } = useAllAgentPaneThreads({ inbox: true })
+  const { allThreads } = useAllAgentPaneThreads({ badgeOnly: true })
   const allBots = useSyncExternalStore(subscribeToBotChanges, readBots)
   const botsEnabled = useAppStore(selectBotsEnabled)
   const bots = botsEnabled ? allBots : NO_BOTS
   const { bots: botCounts, requests: accessRequests } = useActivityInboxBotSources()
 
-  const summary = useMemo(
-    () =>
-      collectAgentNeedsYouItems({
-        threads: allThreads,
-        bots,
-        botCounts,
-        accessRequests,
-        state: useAppStore.getState(),
-        t
-      }),
-    [allThreads, bots, botCounts, accessRequests, t]
-  )
+  const summary = useMemo(() => {
+    if (allThreads.length === 0 && botCounts.length === 0 && accessRequests.length === 0) {
+      return EMPTY_SUMMARY
+    }
+    const next = collectAgentNeedsYouItems({
+      threads: allThreads,
+      bots,
+      botCounts,
+      accessRequests,
+      state: useAppStore.getState(),
+      t
+    })
+    return next.totalCount === 0 ? EMPTY_SUMMARY : next
+  }, [allThreads, bots, botCounts, accessRequests, t])
 
   return (
     <AgentNeedsYouBeaconView

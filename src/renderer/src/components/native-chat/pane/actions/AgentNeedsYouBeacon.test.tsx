@@ -8,6 +8,8 @@ import { publishBotNeedsYou, publishBots, setBotHostListing } from '@/lib/bot-ca
 import { useAppStore } from '@/store'
 import type { AgentStatusEntry } from '../../../../../../shared/agent-status/contracts/agent-status-types'
 import type { Bot } from '../../../../../../shared/bot-types'
+import * as overflowThreads from '../../../activity/threads/activity-inbox-overflow-threads'
+import * as threadProjection from '../../../activity/threads/activity-thread-projection'
 import type { AgentPaneThread } from '../../../activity/threads/activity-thread-types'
 import { AgentNeedsYouBeacon, AgentNeedsYouBeaconView } from './AgentNeedsYouBeacon'
 import type { AgentNeedsYouItem } from './agent-needs-you-beacon'
@@ -277,6 +279,24 @@ describe('AgentNeedsYouBeacon live store subscriptions', () => {
     } finally {
       setBotHostListing({ hosts: [], updateNeeded: [] })
       useAppStore.setState({ settings: prevSettings })
+    }
+  })
+
+  it('subscribes only to live threads (badgeOnly) and never holds inbox overflow threads', () => {
+    const holdSpy = vi.spyOn(overflowThreads, 'holdInboxOverflowThreads')
+    const subscribeSpy = vi.spyOn(threadProjection, 'subscribeActivityThreads')
+    try {
+      render(
+        <TooltipProvider>
+          <AgentNeedsYouBeacon currentAgent="claude" />
+        </TooltipProvider>
+      )
+      expect(holdSpy).not.toHaveBeenCalled()
+      expect(subscribeSpy).toHaveBeenCalledWith('live', expect.any(Function))
+      expect(subscribeSpy).not.toHaveBeenCalledWith('all', expect.any(Function))
+    } finally {
+      holdSpy.mockRestore()
+      subscribeSpy.mockRestore()
     }
   })
 })
