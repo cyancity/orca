@@ -34,7 +34,10 @@ function appearanceInput(mode: 'dark' | 'light') {
   }
 }
 
-async function createAppearanceFixture(initialTheme: GlobalSettings['theme']) {
+async function createAppearanceFixture(
+  initialTheme: GlobalSettings['theme'],
+  overrides: Partial<GlobalSettings> = {}
+) {
   const pluginsDataDir = await mkdtemp(join(tmpdir(), 'orca-plugin-appearance-'))
   onTestFinished(() => rm(pluginsDataDir, { recursive: true, force: true }))
   const plugin: ValidDiscoveredPlugin = {
@@ -59,7 +62,8 @@ async function createAppearanceFixture(initialTheme: GlobalSettings['theme']) {
     ...getDefaultSettings(join(pluginsDataDir, 'home')),
     theme: initialTheme,
     terminalColorOverrides: { background: '#000000' },
-    terminalColorOverridesLight: { background: '#ffffff' }
+    terminalColorOverridesLight: { background: '#ffffff' },
+    ...overrides
   }
   const appliedUpdates: Partial<GlobalSettings>[] = []
   const service = new PluginAppearanceService({
@@ -106,6 +110,29 @@ describe('PluginAppearanceService.apply theme mode handling', () => {
     expect(getSettings().pluginAppThemeLight).toBeNull()
     expect(getSettings().editorThemeLight).toBeNull()
     expect(getSettings().terminalColorOverridesLight).toEqual({ background: '#ffffff' })
+  })
+
+  it('does not flip terminalUseSeparateLightTheme when applying dark under system, and enables it for light', async () => {
+    const { service, getSettings, appliedUpdates } = await createAppearanceFixture('system', {
+      terminalUseSeparateLightTheme: false
+    })
+
+    const darkResult = service.apply(
+      PLUGIN_KEY,
+      { expectedRevision: service.read().revision, ...appearanceInput('dark') },
+      UNSCOPED_PLUGIN_HOST_CALL
+    )
+    expect('terminalUseSeparateLightTheme' in appliedUpdates[0]).toBe(false)
+    expect(getSettings().terminalUseSeparateLightTheme).toBe(false)
+
+    service.apply(
+      PLUGIN_KEY,
+      { expectedRevision: darkResult.revision, ...appearanceInput('light') },
+      UNSCOPED_PLUGIN_HOST_CALL
+    )
+    expect(appliedUpdates[1].terminalUseSeparateLightTheme).toBe(true)
+    expect(getSettings().terminalUseSeparateLightTheme).toBe(true)
+    expect(getSettings().theme).toBe('system')
   })
 
   it('retains both light and dark slots and keeps theme as system across consecutive applies', async () => {
