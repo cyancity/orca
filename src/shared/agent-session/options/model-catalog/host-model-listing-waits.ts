@@ -63,6 +63,7 @@ export function joinHostModelListingWait(
     const detach = (end: boolean): void => {
       if (end) {
         started.ended = true
+        started.joiners.clear()
       }
       if (started.continuation !== null) {
         clearTimeout(started.continuation)
@@ -76,8 +77,11 @@ export function joinHostModelListingWait(
         waits.delete(key)
       }
     }
-    const notify = (catalog: AgentSessionModelCatalogResult | null): void => {
-      for (const joiner of started.joiners) {
+    const notify = (
+      catalog: AgentSessionModelCatalogResult | null,
+      recipients: readonly HostModelListingJoiner[] = [...started.joiners]
+    ): void => {
+      for (const joiner of recipients) {
         joiner(catalog)
       }
     }
@@ -87,17 +91,19 @@ export function joinHostModelListingWait(
       }
       if (started.timedOut) {
         if (isValidLateCatalog(catalog)) {
+          const recipients = [...started.joiners]
           detach(true)
-          notify(catalog)
+          notify(catalog, recipients)
         }
         return
       }
       const continues = Boolean(catalog?.listingInProgress && started.joiners.size > 0)
+      const recipients = [...started.joiners]
       if (!continues) {
         detach(true)
       }
       try {
-        notify(catalog)
+        notify(catalog, recipients)
       } finally {
         if (!started.ended && !started.timedOut) {
           if (catalog?.listingInProgress && started.joiners.size > 0) {
