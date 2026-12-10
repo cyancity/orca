@@ -6,6 +6,7 @@ This runbook covers running the `cyancity/orca` fork integration branch `yolo/lo
 
 - **Do not run packaged builds (`pnpm build:mac`, `pnpm build:win`, or anything under `dist/`).** Packaged builds keep production `appId` (`com.stablyai.orca`), `productName` (`Orca`), and `orca://` protocol registration, and skip dev `userData` isolation when `app.isPackaged` is true. Launching a packaged build reads/writes production `userData`, competes for the single-instance lock, can take over `orca://` on Windows, and shares `~/.orca/bots`.
 - **Do not run bare `pnpm dev` in a normal clone without a custom profile.** Bare `pnpm dev` defaults to the shared `orca-dev` profile, which still maps Bots to production `~/.orca/bots`.
+- **Never pass `--seed-from` (to `pnpm dev:fresh` or any dev seed script).** Seeding copies `projectGroups` and `folderWorkspaces` verbatim from `orca-dev` or the installed production profile into the dev database, which mounts production `~/.orca/bots` as an ordinary editable folder in the dev sidebar. Always start with blank data.
 - **Use only the isolated dev commands below.** With a non-standard `userData` path (anything other than `orca`, `orca-dev`, `~/.orca`, or `$XDG_DATA_HOME/Orca`), Orca isolates all five boundaries from production:
   - App identity: macOS uses `com.stablyai.orca.dev`; Windows uses `process.execPath` for `AppUserModelId`.
   - Protocol: `orca://` is never registered in dev mode.
@@ -53,16 +54,10 @@ pnpm install
 
 ### Option A: Disposable Clean Run (Safest First Check)
 
-Starts with a fresh temporary `userData` directory and deletes it on exit:
+Starts with a blank temporary `userData` directory and deletes it on exit (never pass `--seed-from`):
 
 ```bash
 pnpm dev:fresh
-```
-
-If you want a disposable copy seeded with your workspace list and settings (without modifying the source profile or `~/.orca/bots`):
-
-```bash
-pnpm dev:fresh -- --seed-from
 ```
 
 ### Option B: Persistent Isolated Profile (Daily Coexistence)
