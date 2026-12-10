@@ -3682,6 +3682,12 @@
     "unhide": "Show All",
     "zoom": "Zoom"
   },
+  "nativeChat": {
+    "needsYouBeacon": {
+      "botItemsCount_one": "{{count}} item needs you",
+      "botItemsCount_other": "{{count}} items need you"
+    }
+  },
   "perfNotices": {
     "hiddenTabs": {
       "descriptionOneHour_one": "You have {{count}} tab you haven't viewed in over an hour. Turn on Memory Saver to free up its memory.",

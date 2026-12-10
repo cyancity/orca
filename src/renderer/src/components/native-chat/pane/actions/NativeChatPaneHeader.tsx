@@ -13,6 +13,7 @@ import { useStructuredChatPaneActions } from './use-structured-chat-pane-actions
 import { NativeChatResumeInCliButton } from './NativeChatResumeInCliButton'
 import { useBotForChatTab } from '../../../bots/bot-workspace'
 import { BotHomeBanner } from '../../../bots/home-chat/BotHomeBanner'
+import { AgentNeedsYouBeacon } from './AgentNeedsYouBeacon'
 import { botHomeOfSession, botSharePersonName } from '../../../../../../shared/bots/bot-home-of'
 import { useSharedBotHostOf } from '@/runtime/hosts/shared-bot-hosts/shared-bot-host-catalog'
 import { LOCAL_EXECUTION_HOST_ID } from '../../../../../../shared/execution-host/execution-host'
@@ -94,9 +95,16 @@ export function NativeChatPaneHeader({
       data-pane-title-surface={light ? 'light' : 'dark'}
       style={HEADER_STYLE}
     >
-      {homeOf !== null && bot ? (
-        <BotHomeBanner bot={bot} note={homeNote} opensPage={sharedHost === null} />
-      ) : null}
+      <div data-native-chat-top-center="">
+        {homeOf !== null && bot ? (
+          <BotHomeBanner bot={bot} note={homeNote} opensPage={sharedHost === null} />
+        ) : null}
+        <AgentNeedsYouBeacon
+          currentAgent={nativeChat.agent}
+          currentBot={bot}
+          hideWhenIdle={homeOf !== null && bot !== null}
+        />
+      </div>
       <div className="pane-title-actions ml-auto flex shrink-0 items-center gap-0">
         {handOff && focused ? (
           <Tooltip>

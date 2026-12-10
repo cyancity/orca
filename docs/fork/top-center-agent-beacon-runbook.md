@@ -1,0 +1,120 @@
+# Fork Integration Branch (`yolo/local`) — Isolated Dev Runbook
+
+This runbook covers running the `cyancity/orca` fork integration branch `yolo/local` (which merges fork PR #1 and PR #3/#4) alongside an installed production Orca app. `main` in `cyancity/orca` stays synced with upstream `stablyai/orca` and is **not** modified.
+
+## Isolation Rules (Read Before Running)
+
+- **Do not run packaged builds (`pnpm build:mac`, `pnpm build:win`, or anything under `dist/`).** Packaged builds keep production `appId` (`com.stablyai.orca`), `productName` (`Orca`), and `orca://` protocol registration, and skip dev `userData` isolation when `app.isPackaged` is true. Launching a packaged build reads/writes production `userData`, competes for the single-instance lock, can take over `orca://` on Windows, and shares `~/.orca/bots`.
+- **Do not run bare `pnpm dev` in a normal clone without a custom profile.** Bare `pnpm dev` defaults to the shared `orca-dev` profile, which still maps Bots to production `~/.orca/bots`.
+- **Use only the isolated dev commands below.** With a non-standard `userData` path (anything other than `orca`, `orca-dev`, `~/.orca`, or `$XDG_DATA_HOME/Orca`), Orca isolates all five boundaries from production:
+  - App identity: macOS uses `com.stablyai.orca.dev`; Windows uses `process.execPath` for `AppUserModelId`.
+  - Protocol: `orca://` is never registered in dev mode.
+  - `userData` & single-instance lock: uses only your isolated directory.
+  - Bots root: maps to `<userData>/bots` instead of `~/.orca/bots`.
+  - Local ports: uses dev port ranges (`15200+` renderer, `9333+` CDP).
+
+## Prerequisites
+
+- Git
+- Node.js (version matching `.nvmrc` / `package.json`)
+- `pnpm`
+
+## 1. Clone or Fetch `yolo/local` from `cyancity/orca`
+
+New clone:
+
+```bash
+git clone --filter=blob:none https://github.com/cyancity/orca.git orca-fork
+cd orca-fork
+git checkout yolo/local
+```
+
+Existing `cyancity/orca` clone:
+
+```bash
+git fetch origin yolo/local
+git checkout yolo/local
+git pull --ff-only origin yolo/local
+```
+
+Confirm `origin` points only to `cyancity/orca`:
+
+```bash
+git remote -v
+```
+
+## 2. Install Dependencies
+
+```bash
+pnpm install
+```
+
+## 3. Launch in Isolated Dev Mode
+
+### Option A: Disposable Clean Run (Safest First Check)
+
+Starts with a fresh temporary `userData` directory and deletes it on exit:
+
+```bash
+pnpm dev:fresh
+```
+
+If you want a disposable copy seeded with your workspace list and settings (without modifying the source profile or `~/.orca/bots`):
+
+```bash
+pnpm dev:fresh -- --seed-from
+```
+
+### Option B: Persistent Isolated Profile (Daily Coexistence)
+
+Pick a dedicated directory that is **not** named `orca` or `orca-dev`:
+
+- **macOS (zsh/bash):**
+  ```bash
+  ORCA_DEV_USER_DATA_PATH="$HOME/Library/Application Support/orca-yolo-local" pnpm dev
+  ```
+- **Windows (PowerShell):**
+  ```powershell
+  $env:ORCA_DEV_USER_DATA_PATH = "$env:APPDATA\orca-yolo-local"
+  pnpm dev
+  ```
+
+Alternatively, pass `--worktree-profile` to store state under `<appData>/orca-dev-wt/<hash>` (also isolated from `~/.orca/bots`):
+
+```bash
+pnpm dev -- --worktree-profile
+```
+
+## 4. Stop, Clean Up, and Return to Production Orca
+
+1. Quit the dev window (`Cmd+Q` on macOS, `Alt+F4` / Close on Windows, or `Ctrl+C` in the terminal running `pnpm dev`).
+2. Reopen your normally installed production Orca app. Production settings, workspaces, `orca://` handler, and `~/.orca/bots` remain untouched.
+3. Optional cleanup:
+   - Remove the `orca-fork` clone directory.
+   - If you used Option B, delete your isolated profile directory:
+     - macOS: `rm -rf "$HOME/Library/Application Support/orca-yolo-local"` (or the hash folder under `~/Library/Application Support/orca-dev-wt/`)
+     - Windows (PowerShell): `Remove-Item -Recurse -Force "$env:APPDATA\orca-yolo-local"` (or the hash folder under `%APPDATA%\orca-dev-wt\`)
+
+## 5. Desktop Verification Checklist (Light & Dark)
+
+### Shots to Capture
+
+1. **Light theme:** Open a structured chat pane with waiting/blocked Agents or Bot Needs You items (ideally 2+ distinct waiting sources so you can inspect the open popover list). Capture the full chat pane with the top tab strip and window controls visible.
+2. **Dark theme:** Switch Orca Appearance to Dark and capture the same view.
+
+### Pass Criteria
+
+- The Agent avatar pill sits centered horizontally near the top of the chat pane (`top: 8px`, below the 36px tab strip).
+- `Needs you = 0`: no count badge is rendered; clicking opens the popover with the empty state and an Activity shortcut.
+- Single waiting source (`1` waiting Agent, or `1` Bot with `1+` Needs You items): the orange count badge shows the total count; clicking jumps directly to that waiting session or Bot panel.
+- Multiple waiting sources (`2+` distinct waiting Agents / Bots / access requests): the orange count badge shows the total count (capped at `99+`); clicking opens the centered popover list and selecting a row jumps to it and closes the popover.
+- Keyboard `Tab` focuses the pill with a visible focus ring; `Enter`/`Space` activates it; `Escape` closes the popover.
+- No overlap with macOS traffic lights, Windows window buttons, window drag area, workspace tab strip, right-side chat action buttons, `BotHomeBanner`, the first transcript message, or the Find bar (`Cmd/Ctrl+F`).
+- Both light and dark themes keep legible contrast on the pill surface, count badge, and popover rows.
+
+### Fail Criteria
+
+- The pill or popover clips behind or covers macOS traffic lights, Windows window controls, tab strip items, or right-side chat buttons.
+- Count badge still renders at `0`, fails to update when a Bot's Needs You count changes or its host goes offline, or reopens unexpectedly after dropping from 2 items to 1 and back.
+- Clicking a single waiting source opens an unnecessary list instead of jumping, or clicking a popover row does nothing.
+- Text or badge contrast becomes unreadable in either light or dark theme.

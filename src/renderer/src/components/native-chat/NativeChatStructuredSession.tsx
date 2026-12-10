@@ -254,6 +254,7 @@ export function NativeChatStructuredSession(props: Omit<NativeChatStructuredView
           surface={surface}
           working={controller.isWorking}
           className="relative [container-type:size]"
+          data-native-chat-size-container=""
         >
           <NativeChatSubagentSheetLayer {...subagents.layer}>
             {nativeChatPaneHeader(

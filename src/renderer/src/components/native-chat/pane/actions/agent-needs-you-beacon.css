@@ -1,0 +1,112 @@
+/* Top-center overlay slot in chat panes: hosts BotHomeBanner (when present) and the Agent Needs You beacon. */
+[data-native-chat-top-center] {
+  position: absolute;
+  top: 8px;
+  left: 50%;
+  translate: -50% 0;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  max-width: calc(100% - 10rem);
+  pointer-events: none;
+}
+
+[data-native-chat-top-center] [data-bot-home-banner] {
+  position: static;
+  top: auto;
+  left: auto;
+  translate: none;
+  min-width: 0;
+  max-width: none;
+}
+
+[data-agent-needs-you-beacon] {
+  display: none;
+  flex-shrink: 0;
+  align-items: center;
+  gap: 6px;
+  height: 32px;
+  padding: 0 4px;
+  border: 0;
+  border-radius: 9999px;
+  background: var(--notice-surface);
+  color: var(--popover-foreground);
+  box-shadow: var(--bot-home-banner-shadow);
+  font-family: var(--font-sans);
+  cursor: pointer;
+  pointer-events: auto;
+  transition:
+    background-color 150ms cubic-bezier(0.22, 1, 0.36, 1),
+    transform 100ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+[data-agent-needs-you-beacon][data-has-needs-you='true'] {
+  padding: 0 8px 0 4px;
+}
+
+[data-agent-needs-you-beacon]:hover {
+  background: var(--notice-accent);
+}
+
+[data-agent-needs-you-beacon]:active {
+  transform: scale(0.97);
+}
+
+[data-agent-needs-you-beacon]:focus-visible {
+  outline: 2px solid var(--ring);
+  outline-offset: 2px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  [data-agent-needs-you-beacon] {
+    transition: none;
+  }
+
+  [data-agent-needs-you-beacon]:active {
+    transform: none;
+  }
+}
+
+.native-chat-appearance:has(> .pane-title-bar > [data-native-chat-top-center]),
+.native-chat-appearance:has(> .contents > .pane-title-bar > [data-native-chat-top-center]) {
+  container-name: chat-top-beacon-pane;
+}
+
+/* Preserve container-type: size on structured chats (used by cqh approval docks). */
+.native-chat-appearance:not([data-native-chat-size-container]):has(
+    > .pane-title-bar > [data-native-chat-top-center]
+  ),
+.native-chat-appearance:not([data-native-chat-size-container]):has(
+    > .contents > .pane-title-bar > [data-native-chat-top-center]
+  ) {
+  container-type: inline-size;
+}
+
+/* Hide the beacon below 220px so it stays clear of the right-side pane action buttons. */
+@container chat-top-beacon-pane (width > 220px) {
+  [data-agent-needs-you-beacon] {
+    display: inline-flex;
+  }
+
+  .native-chat-transcript-inset {
+    padding-top: max(48px, calc(10 * var(--spacing)));
+  }
+
+  [data-native-chat-older-history] {
+    top: calc(20px + max(24px, calc(5 * var(--spacing))));
+  }
+
+  [data-native-chat-older-history] + .native-chat-transcript-inset {
+    padding-top: calc(max(48px, calc(10 * var(--spacing))) + 10 * var(--spacing));
+  }
+
+  [data-native-chat-find-bar] {
+    --native-chat-find-top-inset: 40px;
+  }
+}
+
+@container chat-top-beacon-pane (width > 264px) {
+  [data-bot-home-banner] {
+    display: flex;
+  }
+}
