@@ -64,7 +64,7 @@ export function preparePluginAppearanceColors(
     },
     terminal: { ...terminal, ...registration },
     settings: {
-      theme: app.base,
+      ...(current.theme === 'system' ? {} : { theme: app.base }),
       [`pluginAppTheme${slot}`]: id,
       [`editorTheme${slot}`]: id,
       [`terminalTheme${slot}`]: id,
