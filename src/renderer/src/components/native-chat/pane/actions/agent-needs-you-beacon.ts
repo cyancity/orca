@@ -166,7 +166,11 @@ export function activateAgentNeedsYouItem(item: AgentNeedsYouItem): void {
         unacknowledgeAgents: store.unacknowledgeAgents
       })
       actions.selectThread(item.thread)
-      if (item.bot && findBotByWorkspace([item.bot], item.thread.worktree.id) !== null) {
+      if (
+        item.bot &&
+        findBotByWorkspace([item.bot], item.thread.worktree.id, item.thread.worktree.hostId) !==
+          null
+      ) {
         const botItem = botItemForChat(item.thread, botItemsLastRead(item.bot))
         if (botItem) {
           openBotItem(item.bot, botItem.uid)

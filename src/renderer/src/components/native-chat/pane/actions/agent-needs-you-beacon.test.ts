@@ -1,12 +1,16 @@
 // @vitest-environment happy-dom
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import { translate } from '@/i18n/i18n'
 import { useAppStore } from '@/store'
 import type { HostAccessRequest } from '@/lib/bot-access-requests'
 import type { AgentStatusEntry } from '../../../../../../shared/agent-status/contracts/agent-status-types'
 import type { Bot } from '../../../../../../shared/bot-types'
 import type { AgentPaneThread } from '../../../activity/threads/activity-thread-types'
-import { collectAgentNeedsYouItems, formatNeedsYouBadgeCount } from './agent-needs-you-beacon'
+import {
+  activateAgentNeedsYouItem,
+  collectAgentNeedsYouItems,
+  formatNeedsYouBadgeCount
+} from './agent-needs-you-beacon'
 
 function makeThread(
   paneKey: string,
@@ -146,5 +150,38 @@ describe('collectAgentNeedsYouItems and badge formatting', () => {
       'bot:local:bot-1',
       'agent:t2:l1'
     ])
+  })
+
+  it('does not open a local bot home panel for a colliding folder workspace id on another host', () => {
+    const bot = makeBot('bot-1', 'Release Bot')
+    const remoteThread = makeThread('t-remote:l1', 'waiting', {
+      worktree: {
+        ...makeThread('t-remote:l1', 'waiting').worktree,
+        id: 'folder:bot-1',
+        hostId: 'runtime:remote-1'
+      }
+    })
+    const setRightSidebarTab = vi.fn()
+    const setRightSidebarOpen = vi.fn()
+    const prevTab = useAppStore.getState().setRightSidebarTab
+    const prevOpen = useAppStore.getState().setRightSidebarOpen
+    useAppStore.setState({ setRightSidebarTab, setRightSidebarOpen })
+    try {
+      activateAgentNeedsYouItem({
+        kind: 'agent',
+        key: 'agent:t-remote:l1',
+        at: 2_000,
+        title: bot.name,
+        detail: 'Waiting for input',
+        status: 'waiting',
+        agentType: 'claude',
+        thread: remoteThread,
+        bot
+      })
+      expect(setRightSidebarTab).not.toHaveBeenCalled()
+      expect(setRightSidebarOpen).not.toHaveBeenCalled()
+    } finally {
+      useAppStore.setState({ setRightSidebarTab: prevTab, setRightSidebarOpen: prevOpen })
+    }
   })
 })
