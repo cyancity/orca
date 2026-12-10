@@ -4,6 +4,7 @@ import { useAppStore } from '@/store'
 import type { AppState } from '@/store/types'
 import type { AgentListStatus } from '../../../../../../shared/agent-status/presentation/agent-list-status'
 import type { Bot } from '../../../../../../shared/bot-types'
+import { resolveProgramStatusPresentation } from '../../../../../../shared/program-status/presentation'
 import { isActivityInboxToDo, type ActivityInboxBot } from '../../../activity/inbox/activity-inbox'
 import { botOfWorkspace } from '../../../activity/inbox/activity-inbox-bot-workspace'
 import { botItemForChat } from '../../../activity/inbox/activity-inbox-chat-item'
@@ -61,6 +62,29 @@ function plainLine(line: string): string {
   return line.replace(PLAIN_LINE_RE, '')
 }
 
+function formatAgentNeedsYouDetail(
+  thread: AgentPaneThread,
+  stateLabel: string,
+  statusLine: string,
+  statusKind: ReturnType<typeof activityThreadRowCopy>['statusKind']
+): string {
+  const entry = thread.currentAgentEntry ?? thread.paneEntry
+  const programPresentation = entry ? resolveProgramStatusPresentation(entry) : null
+  const oscFallback =
+    entry?.observation?.origin === 'osc' && !entry.toolName?.trim()
+      ? (entry.toolInput?.trim() ?? '')
+      : ''
+  const rawDescription =
+    statusKind !== 'state' && statusLine
+      ? statusLine
+      : (programPresentation?.message ?? programPresentation?.attention?.message ?? oscFallback)
+  const description = rawDescription ? plainLine(rawDescription).trim() : ''
+  if (!description || description.toLowerCase() === stateLabel.trim().toLowerCase()) {
+    return stateLabel
+  }
+  return `${stateLabel} · ${description}`
+}
+
 export function formatNeedsYouBadgeCount(count: number): string | null {
   if (count <= 0) {
     return null
@@ -91,16 +115,14 @@ export function collectAgentNeedsYouItems({
       continue
     }
     const bot = bots.length > 0 ? botOfWorkspace(state, bots, thread.worktree) : null
-    const { taskTitle, statusLine, workspaceLabel } = activityThreadRowCopy(thread, t)
+    const { taskTitle, statusLine, statusKind } = activityThreadRowCopy(thread, t)
     const stateLabel = threadAgentStateLabel(thread, t)
-    const context = bot ? taskTitle : workspaceLabel
-    const preview = statusLine ? plainLine(statusLine) : ''
     items.push({
       kind: 'agent',
       key: `agent:${thread.paneKey}`,
       at: thread.latestTimestamp,
       title: bot ? bot.name : taskTitle,
-      detail: preview ? `${stateLabel} · ${preview}` : `${stateLabel} · ${context}`,
+      detail: formatAgentNeedsYouDetail(thread, stateLabel, statusLine, statusKind),
       status: activityThreadStatusId(thread),
       agentType: thread.agentType,
       thread,
