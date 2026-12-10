@@ -66,23 +66,29 @@ pnpm dev:fresh
 
 ### Option B: Persistent Isolated Profile (Daily Coexistence)
 
-Pick a dedicated directory that is **not** named `orca` or `orca-dev`:
+Pick a dedicated directory prefixed with `orca-dev-` (not literally `orca` or `orca-dev`) so CLI/orchestration dev-mode checks recognize it as a dev profile while Bots stay isolated under `<userData>/bots`:
 
 - **macOS (zsh/bash):**
   ```bash
-  ORCA_DEV_USER_DATA_PATH="$HOME/Library/Application Support/orca-yolo-local" pnpm dev
+  ORCA_DEV_USER_DATA_PATH="$HOME/Library/Application Support/orca-dev-yolo-local" pnpm dev
   ```
 - **Windows (PowerShell):**
   ```powershell
-  $env:ORCA_DEV_USER_DATA_PATH = "$env:APPDATA\orca-yolo-local"
+  $env:ORCA_DEV_USER_DATA_PATH = "$env:APPDATA\orca-dev-yolo-local"
   pnpm dev
   ```
 
-Alternatively, pass `--worktree-profile` to store state under `<appData>/orca-dev-wt/<hash>` (also isolated from `~/.orca/bots`):
+Alternatively, set `ORCA_DEV_PROFILE=worktree` to store state under `<appData>/orca-dev-wt/<hash>` (also isolated from `~/.orca/bots`, without relying on `pnpm --` argument forwarding):
 
-```bash
-pnpm dev -- --worktree-profile
-```
+- **macOS (zsh/bash):**
+  ```bash
+  ORCA_DEV_PROFILE=worktree pnpm dev
+  ```
+- **Windows (PowerShell):**
+  ```powershell
+  $env:ORCA_DEV_PROFILE = "worktree"
+  pnpm dev
+  ```
 
 ## 4. Stop, Clean Up, and Return to Production Orca
 
@@ -91,8 +97,8 @@ pnpm dev -- --worktree-profile
 3. Optional cleanup:
    - Remove the `orca-fork` clone directory.
    - If you used Option B, delete your isolated profile directory:
-     - macOS: `rm -rf "$HOME/Library/Application Support/orca-yolo-local"` (or the hash folder under `~/Library/Application Support/orca-dev-wt/`)
-     - Windows (PowerShell): `Remove-Item -Recurse -Force "$env:APPDATA\orca-yolo-local"` (or the hash folder under `%APPDATA%\orca-dev-wt\`)
+     - macOS: `rm -rf "$HOME/Library/Application Support/orca-dev-yolo-local"` (or the hash folder under `~/Library/Application Support/orca-dev-wt/`)
+     - Windows (PowerShell): `Remove-Item -Recurse -Force "$env:APPDATA\orca-dev-yolo-local"` (or the hash folder under `%APPDATA%\orca-dev-wt\`)
 
 ## 5. Desktop Verification Checklist (Light & Dark)
 
