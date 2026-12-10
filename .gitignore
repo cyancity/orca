@@ -96,6 +96,8 @@ docs/**
 !docs/site/**
 !docs/assets/
 !docs/assets/**
+!docs/fork/
+!docs/fork/**
 !docs/readme/
 !docs/readme/**
 !docs/bug-reproductions/

@@ -45,6 +45,7 @@ import { createNativeChatRuntimeSelector } from './pane/ownership/native-chat-ru
 import type { NativeChatResolvedViewProps } from './native-chat-view-types'
 import { useNativeChatSurface, type NativeChatSurfaceArgs } from './use-native-chat-surface'
 import { NativeChatSurface, NativeChatSurfaceFindBar } from './NativeChatSurface'
+import { AgentNeedsYouBeacon } from './pane/actions/AgentNeedsYouBeacon'
 import { runNativeChatTerminalPaneShortcut } from './pane/routing/native-chat-pane-shortcut'
 import { useNativeChatFileLinkContext } from './links/actions/use-native-chat-file-link-context'
 import { useRecheckNativeChatFileLinksWhenTurnEnds } from './links/actions/use-native-chat-file-link-existence'
@@ -283,6 +284,13 @@ export function NativeChatResolvedView({
     // Relative: a subagent sheet slides up over this pane.
     <NativeChatSurface surface={surface} working={isWorking} className="relative">
       <NativeChatSubagentSheetLayer paneKey={paneKey} sessionKey={`${agent}:${sessionId ?? ''}`}>
+        {isVisible ? (
+          <div className="pane-title-bar z-20" data-chromeless="">
+            <div data-native-chat-top-center="">
+              <AgentNeedsYouBeacon currentAgent={agent} />
+            </div>
+          </div>
+        ) : null}
         <NativeChatDockTranscript>
           <NativeChatSurfaceFindBar surface={surface} isVisible={isVisible} />
           {viewState.kind === 'loading' ? (
