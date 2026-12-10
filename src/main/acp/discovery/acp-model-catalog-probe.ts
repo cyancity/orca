@@ -116,11 +116,12 @@ export function createAcpModelCatalogProbe(
       ) => {
         const operation = runOperation
         assertStructuredAgentResolutionCurrent(operation)
+        const timeoutMs = deps.probeTimeoutMs ?? ACP_MODEL_CATALOG_PROBE_TIMEOUT_MS
         const release = await checkAcpLaunchVersion(
           spec,
           { command, prefixArgs, cwd, env, operation },
           discoveryPolicy.acpListingDependsOnRelease(discovery),
-          deps.probeVersion ?? ((input) => readAgentCliVersion({ ...input, timeoutMs: null }))
+          deps.probeVersion ?? ((input) => readAgentCliVersion({ ...input, timeoutMs }))
         )
         assertStructuredAgentResolutionCurrent(operation)
         const listing = discoveryPolicy.requireAcpModelListingForRelease(
@@ -147,7 +148,6 @@ export function createAcpModelCatalogProbe(
           }
           // Chats send this identity, and some servers list models only to clients they allowlist.
           const connectionOptions = { clientInfo: acpClientInfo(spec) }
-          const timeoutMs = deps.probeTimeoutMs ?? ACP_MODEL_CATALOG_PROBE_TIMEOUT_MS
           const run = { label: spec.agent, signal: gate.signal, timeoutMs }
           // OMP records every model switch as account usage; starting on the picked model records none.
           const launchedModel =

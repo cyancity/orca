@@ -255,7 +255,7 @@ export function useHostModelCatalogUpgrade(args: {
             'progress',
             waitRecords
           )
-          if (catalog && catalog.origin !== 'unknown' && !catalog.listingInProgress) {
+          if (!stale && catalog && catalog.origin !== 'unknown' && !catalog.listingInProgress) {
             onListingLanded?.()
           }
         },
@@ -271,7 +271,7 @@ export function useHostModelCatalogUpgrade(args: {
         onTimeout,
         onResult: (catalog, late) => {
           apply(catalog, late)
-          if (late) {
+          if (!stale && late) {
             onListingLanded?.()
           } else if (followUp && catalog.listingInProgress === true) {
             waitForListing()

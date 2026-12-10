@@ -77,8 +77,12 @@ vi.mock('@/runtime/native-chat/requests/structured-agent-session-call', () => ({
   )
 }))
 
+import { useRef } from 'react'
 import { useStructuredAgentSessionOptions } from '../structured/use-structured-agent-session-options'
+import { useHostModelCatalogUpgrade } from './use-host-model-catalog-upgrade'
 import { NativeChatSessionOptionPickers } from '../controls/NativeChatSessionOptionPickers'
+import { structuredAgentSessionSeedCatalog } from '../../../../../../../shared/agent-session/options/model-catalog/structured-agent-session-seed-catalog'
+import { createStructuredAgentSessionOptionState } from '../../../../../../../shared/agent-session/options/structured-agent-session-options'
 import type { NativeChatHarnessSwitchControl } from '../structured/use-native-chat-harness-switch'
 
 const REMOTE_TARGET: RuntimeClientTarget = { kind: 'environment', environmentId: 'remote-host' }
@@ -365,4 +369,100 @@ it('hides the catalog failure banner in harness switcher when viewing another ag
   expect(screen.queryByRole('status')).toBeNull()
   fireEvent.click(screen.getByRole('tab', { name: /omp/i }))
   expect(screen.getByRole('status')).toBeTruthy()
+})
+
+it('does not fire onListingLanded when the hook becomes stale while settling a listing wait', async () => {
+  let resolveWait!: (catalog: AgentSessionModelCatalogResult) => void
+  mocks.modelCatalogImpl = (params) =>
+    params.waitForListing
+      ? new Promise((resolve) => (resolveWait = resolve))
+      : Promise.resolve({ origin: 'unknown', listingInProgress: true })
+  const onListingLanded = vi.fn()
+  let unmountHook!: () => void
+  const catalog = structuredAgentSessionSeedCatalog('omp')!
+  function ProbeHook() {
+    const activeRef = useRef(createStructuredAgentSessionOptionState(catalog, 'omp').record)
+    useHostModelCatalogUpgrade({
+      agent: 'omp',
+      sessionId: 's-stale-landed',
+      target: REMOTE_TARGET,
+      optionCatalog: catalog,
+      enabled: true,
+      newLaunch: true,
+      fence: 1,
+      onListingLanded,
+      receiveCatalog: (received) => {
+        if (received && received.origin !== 'unknown' && !received.listingInProgress) {
+          unmountHook()
+        }
+      },
+      activeOptionRecordRef: activeRef,
+      updateOptionState: () => {}
+    })
+    return null
+  }
+  const rendered = render(<ProbeHook />)
+  unmountHook = rendered.unmount
+  await flush(50)
+  resolveWait(OMP_CATALOG)
+  await flush(50)
+  expect(onListingLanded).not.toHaveBeenCalled()
+})
+
+it('ignores late-arriving catalog after timeout when session or agent switched', async () => {
+  let resolveOldSession!: (catalog: AgentSessionModelCatalogResult) => void
+  let resolveOldAgent!: (catalog: AgentSessionModelCatalogResult) => void
+  mocks.modelCatalogImpl = (params) => {
+    if (params.sessionId === 's-old') {
+      return new Promise((resolve) => (resolveOldSession = resolve))
+    }
+    if (params.agent === 'opencode') {
+      return new Promise((resolve) => (resolveOldAgent = resolve))
+    }
+    return Promise.reject(new Error('remote host unreachable'))
+  }
+  const view = render(
+    <TestModelPicker agent="omp" sessionId="s-old" savedDefaultModel="anthropic/claude-opus-4-5" />
+  )
+  await flush(20_000)
+  view.rerender(
+    <TestModelPicker agent="omp" sessionId="s-new" savedDefaultModel="anthropic/claude-opus-4-5" />
+  )
+  await flush(50)
+  resolveOldSession({
+    origin: 'probe',
+    fetchedAt: 50,
+    models: [
+      { id: 'stale/session-model', label: 'Stale Session Model', isDefault: true, efforts: [] }
+    ]
+  })
+  await flush(50)
+  fireEvent.click(screen.getByRole('button'))
+  expect(screen.queryByText('Stale Session Model')).toBeNull()
+  fireEvent.click(screen.getByRole('button'))
+
+  view.rerender(
+    <TestModelPicker
+      agent="opencode"
+      sessionId="s-agent-switch"
+      savedDefaultModel="openai/gpt-5.4"
+    />
+  )
+  await flush(20_000)
+  view.rerender(
+    <TestModelPicker
+      agent="omp"
+      sessionId="s-agent-switch"
+      savedDefaultModel="anthropic/claude-opus-4-5"
+    />
+  )
+  await flush(50)
+  resolveOldAgent({
+    origin: 'probe',
+    fetchedAt: 60,
+    models: [{ id: 'stale/agent-model', label: 'Stale Agent Model', isDefault: true, efforts: [] }]
+  })
+  await flush(50)
+  fireEvent.click(screen.getByRole('button'))
+  expect(screen.queryByText('Stale Agent Model')).toBeNull()
 })
