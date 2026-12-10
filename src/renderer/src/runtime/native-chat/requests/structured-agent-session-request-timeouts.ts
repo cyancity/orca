@@ -6,6 +6,8 @@ export const STRUCTURED_AGENT_SESSION_METHOD_TIMEOUT_MS: ReadonlyMap<string, num
   ['agentSession.conversationCommand', AGENT_SESSION_CONVERSATION_COMMAND_TIMEOUT_MS],
   // The host may start an agent at rest before rewinding it, as it does for a command.
   ['agentSession.rewind', 195_000],
+  // Older hosts may wait up to one 30s picker budget before answering at-rest options.
+  ['agentSession.options', 45_000],
   ['agentSession.modelCatalog', AGENT_MODEL_CATALOG_REQUEST_TIMEOUT_MS],
   ['agentSession.sleepWorkspace', 120_000],
   // It stops an idle agent and finds the chat's transcripts in a history scan before answering.

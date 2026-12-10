@@ -24,6 +24,7 @@ import { useHostModelCatalogUpgrade } from '../catalog/use-host-model-catalog-up
 import { useNativeChatCliUpdate } from '../../../host-access/native-chat-cli-update'
 import { useStructuredAgentSessionOptionState } from './use-structured-agent-session-option-state'
 import { agentSessionWriteFailureText } from '../../../messages/notices/agent-session-write-notice-text'
+import { explicitStructuredLaunchSeedOptions } from '../../../../../../../shared/native-chat/input/session-options/native-chat-session-option-defaults'
 import {
   flushStructuredSessionSelectionOptions,
   holdStructuredAgentSessionLaunchOption
@@ -86,19 +87,29 @@ export function useStructuredAgentSessionOptions(args: StructuredAgentSessionOpt
     interactionReadyRef.current = acceptsPicks
     lockSnapshotRef.current = lockSnapshot
   })
+  const localFallbackDefaultModel = useAppStore((state) =>
+    target.kind === 'local' && !args.savedDefaultModel
+      ? explicitStructuredLaunchSeedOptions(state.settings, agent)?.model
+      : undefined
+  )
+  const fallbackDefaultModel = args.savedDefaultModel ?? localFallbackDefaultModel
   const renderedView = optionView(optionState, launchSeedOptions, launch?.explicitOptions)
   const optionSnapshot = structuredAgentSessionOptionAvailability({
     controller,
     view: renderedView,
-    snapshot: lockSnapshot(structuredAgentSessionShownSnapshot(renderedView)),
+    snapshot: lockSnapshot(structuredAgentSessionShownSnapshot(renderedView, fallbackDefaultModel)),
     ready: acceptsPicks,
     providerStarting,
     isCurrentContext
   })
-  const modelOption = optionSnapshot.find((row) => row.id === 'model')
+  // Read selectedModel without the display-only fallback so catalog failures never trigger extra RPCs.
+  const realModelOption = structuredAgentSessionOptionSnapshot(renderedView).find(
+    (row) => row.id === 'model'
+  )
   const hostCatalog = useHostModelCatalogUpgrade({
     agent,
-    selectedModel: modelOption?.kind.type === 'select' ? modelOption.kind.currentValue : undefined,
+    selectedModel:
+      realModelOption?.kind.type === 'select' ? realModelOption.kind.currentValue : undefined,
     sessionId,
     target,
     optionCatalog,
@@ -162,14 +173,27 @@ export function useStructuredAgentSessionOptions(args: StructuredAgentSessionOpt
       return {
         snapshot: lockSnapshotRef.current(
           structuredAgentSessionShownSnapshot(
-            optionView(optionStateRef.current, launchSeedOptions, launch?.explicitOptions)
+            optionView(optionStateRef.current, launchSeedOptions, launch?.explicitOptions),
+            fallbackDefaultModel
           )
         )
       }
     },
-    [launch?.explicitOptions, launchSeedOptions, optionStateRef, optionView, setStructuredOption]
+    [
+      fallbackDefaultModel,
+      launch?.explicitOptions,
+      launchSeedOptions,
+      optionStateRef,
+      optionView,
+      setStructuredOption
+    ]
   )
-  const { demandModelCatalog } = hostCatalog
+  const { demandModelCatalog, retryModelCatalog: relistModelCatalog } = hostCatalog
+  const catalogLoadFailed = optionState.catalogLoadFailed === true
+  const retryModelCatalog = useCallback(() => {
+    relistModelCatalog()
+    rereadOptions()
+  }, [relistModelCatalog, rereadOptions])
   // The updated CLI lists the models it was too old for.
   const cliUpdate = useNativeChatCliUpdate(target, agent, demandModelCatalog)
   // Opening the model picker also refreshes CLI updates on the host (throttled in the store).
@@ -191,6 +215,7 @@ export function useStructuredAgentSessionOptions(args: StructuredAgentSessionOpt
     () => ({
       getSnapshot: () => optionSnapshot,
       demandModelCatalog: demandCatalogAndCliUpdates,
+      ...(catalogLoadFailed ? { catalogLoadFailed: true, retryModelCatalog } : {}),
       ...(cliUpdateAgent && cliUpdateModels && startCliUpdate && openCliUpdateFailure
         ? {
             cliUpdate: {
@@ -212,6 +237,8 @@ export function useStructuredAgentSessionOptions(args: StructuredAgentSessionOpt
       setOption,
       optionSnapshot,
       demandCatalogAndCliUpdates,
+      catalogLoadFailed,
+      retryModelCatalog,
       writer,
       cliUpdateAgent,
       cliUpdateModels,

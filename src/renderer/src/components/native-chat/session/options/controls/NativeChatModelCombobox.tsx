@@ -1,4 +1,5 @@
 import { useMemo, useRef, useState } from 'react'
+import { Button } from '@/components/ui/button'
 import {
   Command,
   CommandEmpty,
@@ -39,6 +40,9 @@ type NativeChatModelComboboxProps = {
   onSelect: (value: string) => void
   /** The chat host's own CLI, too old for models on Orca's list. */
   cliUpdate?: SessionOptionsCliUpdate
+  /** Model listing failed, timed out, or returned empty; offer a retry notice. */
+  catalogLoadFailed?: boolean
+  onRetryCatalog?: () => void
   /** Override search placeholder, e.g. "Search Claude models…" inside the many-harness switcher. */
   placeholder?: string
 }
@@ -51,6 +55,8 @@ export function NativeChatModelCombobox({
   busy,
   onSelect,
   cliUpdate,
+  catalogLoadFailed,
+  onRetryCatalog,
   placeholder
 }: NativeChatModelComboboxProps): React.JSX.Element {
   const t = useTranslate()
@@ -152,9 +158,11 @@ export function NativeChatModelCombobox({
             search.current?.focus()
           }}
         >
-          <CommandEmpty>
-            {t('components.native-chat.composer.noModelsMatch', 'No models match your search.')}
-          </CommandEmpty>
+          {!catalogLoadFailed || query ? (
+            <CommandEmpty>
+              {t('components.native-chat.composer.noModelsMatch', 'No models match your search.')}
+            </CommandEmpty>
+          ) : null}
           <NativeChatSessionOptionWriteGroup busy={busy}>
             <CommandGroup>
               {/* One keyed array, so a row moving between sections keeps its highlight. */}
@@ -181,6 +189,24 @@ export function NativeChatModelCombobox({
             </CommandGroup>
           </NativeChatSessionOptionWriteGroup>
         </CommandList>
+        {catalogLoadFailed ? (
+          <div
+            className="flex min-h-9 items-center gap-2 border-t border-border px-3 py-1.5 text-xs text-muted-foreground"
+            role="status"
+          >
+            <span className="min-w-0 flex-1">
+              {t(
+                'components.native-chat.composer.modelsLoadFailed',
+                'Couldn’t load the model list. You can retry.'
+              )}
+            </span>
+            {onRetryCatalog ? (
+              <Button type="button" variant="ghost" size="xs" onClick={onRetryCatalog}>
+                {t('agentPicker.retryModels', 'Retry')}
+              </Button>
+            ) : null}
+          </div>
+        ) : null}
       </Command>
     </div>
   )

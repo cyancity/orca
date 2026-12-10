@@ -143,6 +143,10 @@ export type SessionOptionsCliUpdate = {
 
 export type SessionOptionsSurface = {
   demandModelCatalog?: () => void
+  /** True when model listing failed, timed out, or returned empty with no models loaded. */
+  catalogLoadFailed?: boolean
+  /** Re-requests the model catalog (and options) after a failed/empty load. */
+  retryModelCatalog?: () => void
   /** Absent for Orca's own CLI copy and a Command override, and while no listed model needs an update. */
   cliUpdate?: SessionOptionsCliUpdate
   /** Live local admission for a structured action, before consuming its composer trigger. */

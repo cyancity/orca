@@ -83,6 +83,8 @@ function withPendingValue(
 
 function SessionOptionPopover(props: {
   demandModelCatalog?: () => void
+  catalogLoadFailed?: boolean
+  onRetryCatalog?: () => void
   cliUpdate?: SessionOptionsCliUpdate
   model: SessionOptionDescriptor
   options: readonly SessionOptionDescriptor[]
@@ -102,6 +104,7 @@ function SessionOptionPopover(props: {
   const harnessSwitch = isAgentSessionProviderSwitchReleased() ? props.harnessSwitch : null
   const canOpen =
     Boolean(harnessSwitch) ||
+    Boolean(props.catalogLoadFailed) ||
     [model, ...options].some(
       (descriptor) =>
         descriptor.settable &&
@@ -297,6 +300,8 @@ function SessionOptionPopover(props: {
               options={options}
               pendingIds={pendingIds}
               cliUpdate={props.cliUpdate}
+              catalogLoadFailed={props.catalogLoadFailed}
+              onRetryCatalog={props.onRetryCatalog}
               onSetOption={set}
               onClose={() => setOpen(false)}
               onNotePick={focusReturn.notePick}
@@ -313,6 +318,8 @@ function SessionOptionPopover(props: {
                 busy={pendingIds.has(model.id)}
                 onSelect={(value) => set(model, value)}
                 cliUpdate={props.cliUpdate}
+                catalogLoadFailed={props.catalogLoadFailed}
+                onRetryCatalog={props.onRetryCatalog}
               />
             ) : (
               <NativeChatSessionOptionWriteGroup
@@ -386,6 +393,8 @@ function NativeChatSessionOptionPickersInner({
     <div className="flex min-w-0 items-center text-chat-foreground-faint">
       <SessionOptionPopover
         demandModelCatalog={surface.demandModelCatalog}
+        catalogLoadFailed={surface.catalogLoadFailed === true}
+        onRetryCatalog={surface.retryModelCatalog ?? surface.demandModelCatalog}
         cliUpdate={surface.cliUpdate}
         model={model}
         options={options}

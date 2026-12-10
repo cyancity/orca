@@ -25,4 +25,6 @@ export type StructuredAgentSessionViewArgs = {
   hostOptionStamp?: string
   /** The host's rewind latch and what follows a message returned by a rewind. */
   rewind?: NativeChatRewindHost
+  /** Saved default model (e.g. bot launch default) shown read-only if the catalog fails or is empty. */
+  savedDefaultModel?: string
 }

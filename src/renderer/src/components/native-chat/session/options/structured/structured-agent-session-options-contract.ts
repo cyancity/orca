@@ -24,6 +24,8 @@ export type StructuredAgentSessionOptionsArgs = {
   capturePresentation?: CaptureStructuredAgentSessionPresentation
   mutate: StructuredAgentSessionMutate
   launch?: StructuredAgentSessionLaunchView
+  /** Saved default model (e.g. bot launch default) shown read-only if the catalog fails or is empty. */
+  savedDefaultModel?: string
 }
 
 import type { AgentSessionConversationCommand } from '../../../../../../../shared/agent-session/conversation-context/agent-session-conversation-command'

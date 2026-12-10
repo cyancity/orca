@@ -102,7 +102,8 @@ export function useStructuredAgentSession(args: StructuredAgentSessionViewArgs) 
     unloadedTurnRevisions: state.unloadedTurnRevisions,
     mutate,
     capturePresentation,
-    ...(launch ? { launch } : {})
+    ...(launch ? { launch } : {}),
+    ...(args.savedDefaultModel ? { savedDefaultModel: args.savedDefaultModel } : {})
   })
   // Only a capable host may see `delivery`; a card any host publishes shows, with its actions.
   const queueCapability = useStructuredAgentSessionHostQueuesMessagesState(target)
