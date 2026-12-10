@@ -13,6 +13,10 @@ This runbook covers running the `cyancity/orca` fork integration branch `yolo/lo
   - `userData` & single-instance lock: uses only your isolated directory.
   - Bots root: maps to `<userData>/bots` instead of `~/.orca/bots`.
   - Local ports: uses dev port ranges (`15200+` renderer, `9333+` CDP).
+- **Shared user-level files (not isolated in dev mode):** Every dev launch still runs startup managed-hook reconciliation (`reconcileStartupManagedAgentHooks` and `startCodexHooks`), which refreshes existing launcher scripts in `~/.orca/agent-hooks/*` and reconciles hook entries in user-global CLI configs (such as `~/.claude/settings.json` and `~/.codex`) for installed CLIs. There is currently no CLI flag or environment variable to disable or redirect this step.
+  - **Runtime isolation & compatibility:** Hook protocol `v1` and launcher script templates match current upstream Orca (all POSIX hook scripts are byte-for-byte identical to Orca `1.4.298`). Per-instance runtime files (`endpoint.env`/`endpoint.cmd`, `endpoint.curl`, `last-status.db`) remain isolated under each instance's `<userData>/agent-hooks/` via per-PTY `ORCA_AGENT_HOOK_ENDPOINT`, so dev and production PTYs do not hijack each other's events. On Windows, dev mode without a bundled `orca-agent-hook.exe` leaves an existing production executable untouched. However, if production Orca has been updated ahead of `yolo/local`, starting dev mode can temporarily overwrite `~/.orca/agent-hooks/*` with this branch's script templates.
+  - **Do not disable "Agent status hooks" in dev Settings:** Toggling `agentStatusHooksEnabled` off in the dev UI removes Orca's managed hook entries from user-global CLI configs (such as `~/.claude/settings.json`), which breaks hooks for production Orca.
+  - **Recovery:** After exiting dev mode, restart production Orca (quit completely and reopen if it was still running). Startup reconciliation compares file bytes and automatically rewrites `~/.orca/agent-hooks/*` and CLI hook registrations back to production's own version.
 
 ## Prerequisites
 
@@ -83,7 +87,7 @@ pnpm dev -- --worktree-profile
 ## 4. Stop, Clean Up, and Return to Production Orca
 
 1. Quit the dev window (`Cmd+Q` on macOS, `Alt+F4` / Close on Windows, or `Ctrl+C` in the terminal running `pnpm dev`).
-2. Reopen your normally installed production Orca app. Production settings, workspaces, `orca://` handler, and `~/.orca/bots` remain untouched.
+2. Restart your normally installed production Orca app (if it was left running in the background, quit it completely and reopen it once). On startup, production Orca compares file bytes and automatically rewrites `~/.orca/agent-hooks/*` and user-global CLI hook registrations back to production's own version if they differed; production `userData` settings, workspaces, `orca://` handler, and `~/.orca/bots` remain untouched.
 3. Optional cleanup:
    - Remove the `orca-fork` clone directory.
    - If you used Option B, delete your isolated profile directory:
