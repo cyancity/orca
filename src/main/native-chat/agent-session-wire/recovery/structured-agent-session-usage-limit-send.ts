@@ -43,7 +43,7 @@ export async function sendUsageLimitContinue(args: {
   eligible: (id: string, cut: HostUsageLimitCut) => cut is UsageLimitContinueSendCut
   id: string
   cut: UsageLimitContinueSendCut
-}): Promise<void> {
+}): Promise<boolean> {
   const { deps, holds, cold, attempts, eligible, id, cut } = args
   // Earlier sends take time; moved sources resolve again, once per new witness for every chat.
   if (!holds.bindingHolds(id, deps.host, holds.attributionBinding(id))) {
@@ -53,12 +53,12 @@ export async function sendUsageLimitContinue(args: {
   const binding = holds.attributionBinding(id)
   if (binding?.runtimeFence === undefined || !holds.bindingHolds(id, deps.host, binding)) {
     await deferUnchangedCut(cold, attempts, id, cut, deps.now())
-    return
+    return false
   }
   // The reading is live: one that arrived during earlier sends holds this one.
   if (!holds.ready(id, cut, deps.now())) {
     deps.publish(id)
-    return
+    return false
   }
   const at = deps.now()
   const { runtimeFence, launchFence } = binding
@@ -89,20 +89,32 @@ export async function sendUsageLimitContinue(args: {
         ) {
           throw new RestartContinuationSupersededError()
         }
+      },
+      admitted: async () => {
+        const fence = deps.host.store.getRecord(id)?.lease.runtimeFence ?? runtimeFence
+        try {
+          await deps.liftRestartHold?.(id, fence)
+        } catch (error) {
+          deps.host.logger.warn('lifting restart queue hold after usage-limit continue failed', {
+            scope: 'usage-limit-continue',
+            sessionId: id,
+            error
+          })
+        }
       }
     })
     if (result.ok) {
-      return
+      return true
     }
     if (result.refusal.details?.reason === 'continuationSuperseded') {
       await deferUnchangedCut(cold, attempts, id, cut, at)
-      return
+      return false
     }
     attempts.set(id, attempt)
   } catch (error) {
     if (error instanceof RestartContinuationSupersededError) {
       await deferUnchangedCut(cold, attempts, id, cut, at)
-      return
+      return false
     }
     // An exception cannot prove the message was refused before acceptance; never send it twice.
     attempts.set(
@@ -116,4 +128,5 @@ export async function sendUsageLimitContinue(args: {
     })
   }
   deps.publish(id)
+  return false
 }

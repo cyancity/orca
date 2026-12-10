@@ -80,7 +80,10 @@ export function usageLimitCutContinuable(
     record !== null &&
     !cutPredatesProviderSwitch(record, cut) &&
     record.location.executionHostId === host.store.hostId &&
-    !host.usageLimitAutoContinue?.isWorkspaceAsleep(record.location.workspaceId) &&
+    !host.usageLimitAutoContinue?.isWorkspaceAsleep(
+      record.location.workspaceId,
+      record.location.executionHostId
+    ) &&
     isUsageLimitChatOpen(host.store, id) &&
     !cancelsCut(record.usageLimitContinueCancel, cut)
   )
