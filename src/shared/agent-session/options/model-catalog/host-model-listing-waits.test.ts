@@ -1,5 +1,6 @@
 import { afterEach, expect, it, vi } from 'vitest'
 import {
+  HOST_MODEL_LISTING_WAIT_TIMEOUT_MS,
   isHostModelListingWaitInFlight,
   joinHostModelListingWait
 } from './host-model-listing-waits'
@@ -124,4 +125,43 @@ it('falls back to saved default model for failed/empty omp & opencode catalogs w
     { newLaunch: false }
   )
   expect(recovered.catalogLoadFailed).toBeUndefined()
+})
+
+it('uses >=45s wait timeout and delivers late valid results after timeout', async () => {
+  vi.useFakeTimers()
+  expect(HOST_MODEL_LISTING_WAIT_TIMEOUT_MS).toBeGreaterThanOrEqual(45_000)
+  const key = 'env:remote\u0000omp\u0000sess-late'
+  let resolveLate!: (c: {
+    origin: 'probe'
+    fetchedAt: number
+    models: { id: string; label: string; isDefault: boolean; efforts: [] }[]
+  }) => void
+  const settled: unknown[] = []
+  const leave = joinHostModelListingWait(
+    key,
+    () => new Promise((r) => (resolveLate = r)),
+    (c) => settled.push(c)
+  )
+  try {
+    await vi.advanceTimersByTimeAsync(HOST_MODEL_LISTING_WAIT_TIMEOUT_MS)
+    expect(settled).toEqual([null])
+    expect(isHostModelListingWaitInFlight(key)).toBe(false)
+    const late = {
+      origin: 'probe' as const,
+      fetchedAt: 42,
+      models: [
+        {
+          id: 'anthropic/claude-opus-4-5',
+          label: 'Claude Opus 4.5',
+          isDefault: true,
+          efforts: [] as []
+        }
+      ]
+    }
+    resolveLate(late)
+    await vi.advanceTimersByTimeAsync(0)
+    expect(settled).toEqual([null, late])
+  } finally {
+    leave()
+  }
 })
