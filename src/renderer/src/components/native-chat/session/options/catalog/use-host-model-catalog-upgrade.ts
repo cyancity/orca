@@ -33,15 +33,35 @@ import type { StructuredAgentSessionOptionRecord } from '../../../../../../../sh
 import {
   HOST_MODEL_LISTING_WAIT_TIMEOUT_MS,
   isHostModelListingWaitInFlight,
-  joinHostModelListingWait
+  joinHostModelListingWait,
+  runBoundedHostModelCatalogRead
 } from '../../../../../../../shared/agent-session/options/model-catalog/host-model-listing-waits'
 import { usesModelSpecificAcpEfforts } from '../../../../../../../shared/agent-session/options/model-catalog/agent-model-catalog-ownership'
-import { AGENT_SESSION_MODEL_EFFORT_DISCOVERY_CAPABILITY } from '../../../../../../../shared/agent-session/capabilities/structured-agent-session-surface-capabilities'
+import {
+  AGENT_SESSION_MODEL_CATALOG_RELIST_RUNTIME_CAPABILITY,
+  AGENT_SESSION_MODEL_EFFORT_DISCOVERY_CAPABILITY
+} from '../../../../../../../shared/agent-session/capabilities/structured-agent-session-surface-capabilities'
 
 const subscribeToNothing = (): (() => void) => () => {}
 
 /** Explicit timeout for the initial non-waiting catalog snapshot read so a hung RPC cannot stall the picker. */
 export const HOST_MODEL_CATALOG_READ_TIMEOUT_MS = 15_000
+
+type CatalogVerdict = {
+  key: string
+  unavailable: AgentSessionUnavailable | null
+  catalogVersion: string
+}
+
+const shownVerdict = (
+  current: CatalogVerdict | null,
+  waitKey: string,
+  catalogVersion: string
+): AgentSessionUnavailable | null =>
+  current?.key === waitKey &&
+  !(current.unavailable?.reason === 'notSignedIn' && current.catalogVersion !== catalogVersion)
+    ? current.unavailable
+    : null
 
 /** Warm visible chats from the host catalog and share one listing wait per chat. Recheck held unavailability on agent changes, focus and turn edges. */
 export function useHostModelCatalogUpgrade(args: {
@@ -78,7 +98,11 @@ export function useHostModelCatalogUpgrade(args: {
   updateOptionState: (
     update: (current: StructuredAgentSessionOptionState) => StructuredAgentSessionOptionState
   ) => void
-}): { unavailable: AgentSessionUnavailable | null; demandModelCatalog: () => void } {
+}): {
+  unavailable: AgentSessionUnavailable | null
+  demandModelCatalog: () => void
+  retryModelCatalog: () => void
+} {
   const {
     activeOptionRecordRef,
     agent,
@@ -128,18 +152,18 @@ export function useHostModelCatalogUpgrade(args: {
     return `${id ?? ''}:${active?.lastAuthenticatedAt ?? ''}`
   })
   const catalogVersion = `${antigravityCatalogVersion}\u0000${managedAccountKey}`
-  const [verdict, setVerdict] = useState<{
-    key: string
-    unavailable: AgentSessionUnavailable | null
-    catalogVersion: string
-  } | null>(null)
-  const unavailable =
-    verdict?.key === waitKey &&
-    !(verdict.unavailable?.reason === 'notSignedIn' && verdict.catalogVersion !== catalogVersion)
-      ? verdict.unavailable
-      : null
+  const [verdict, setVerdict] = useState<CatalogVerdict | null>(null)
+  const unavailable = shownVerdict(verdict, waitKey, catalogVersion)
   const [rereads, setRereads] = useState(0)
-  const recheck = useCallback(() => setRereads((count) => count + 1), [])
+  const relistNext = useRef(false)
+  const recheck = useCallback(() => {
+    relistNext.current = false
+    setRereads((count) => count + 1)
+  }, [])
+  const retryModelCatalog = useCallback(() => {
+    relistNext.current = true
+    setRereads((count) => count + 1)
+  }, [])
   // Rechecking a refused Command spawns a login shell, so focus and turn edges leave it to picker opens.
   const said = unavailable !== null && unavailable.reason !== 'agentCommandNotRunnable'
   const turnWhileSaid = said ? (args.turnId ?? null) : null
@@ -151,6 +175,11 @@ export function useHostModelCatalogUpgrade(args: {
       usesModelSpecificAcpEfforts(agent) ? target : null,
       AGENT_SESSION_MODEL_EFFORT_DISCOVERY_CAPABILITY
     ) === 'supported'
+  const canRelist =
+    useStructuredAgentSessionHostCapabilityState(
+      target,
+      AGENT_SESSION_MODEL_CATALOG_RELIST_RUNTIME_CAPABILITY
+    ) !== 'unsupported'
   const selectedModel = canDiscoverEfforts ? args.selectedModel : undefined
   useEffect(() => {
     if (!said) {
@@ -169,6 +198,8 @@ export function useHostModelCatalogUpgrade(args: {
     const readRecords = recordsNewChat.current
     const waitRecords =
       readRecords || (recordingWait.current === waitKey && isHostModelListingWaitInFlight(waitKey))
+    const relist = relistNext.current && canRelist
+    relistNext.current = false
     const params = {
       agent,
       sessionId,
@@ -179,7 +210,11 @@ export function useHostModelCatalogUpgrade(args: {
       callStructuredAgentSession<AgentSessionModelCatalogResult>(
         target,
         'agentSession.modelCatalog',
-        waitForListing ? { ...params, waitForListing } : params
+        {
+          ...params,
+          ...(waitForListing ? { waitForListing } : {}),
+          ...(!waitForListing && relist ? { relist: true } : {})
+        }
       )
     const apply = (
       catalog: AgentSessionModelCatalogResult | null,
@@ -192,14 +227,7 @@ export function useHostModelCatalogUpgrade(args: {
       }
       const next = readAgentSessionUnavailable(catalog?.unavailable)
       setVerdict((current) => {
-        const shown =
-          current?.key === waitKey &&
-          !(
-            current.unavailable?.reason === 'notSignedIn' &&
-            current.catalogVersion !== catalogVersion
-          )
-            ? current.unavailable
-            : null
+        const shown = shownVerdict(current, waitKey, catalogVersion)
         // Retain existing reasons during listing but never newly show stale ones; the shared wait’s reply decides.
         return (JSON.stringify(shown) === JSON.stringify(next) &&
           current?.catalogVersion === catalogVersion) ||
@@ -214,30 +242,7 @@ export function useHostModelCatalogUpgrade(args: {
       receiver.current(catalog, settled ? 'settled' : event)
     }
     let leave: (() => void) | null = null
-    let readTimer: ReturnType<typeof setTimeout> | undefined
-    const readBounded = (
-      waitForListing: boolean,
-      timeoutMs: number
-    ): Promise<AgentSessionModelCatalogResult> =>
-      new Promise<AgentSessionModelCatalogResult>((resolve, reject) => {
-        const timer =
-          timeoutMs > 0 && Number.isFinite(timeoutMs)
-            ? setTimeout(() => reject(new Error('model_catalog_read_timeout')), timeoutMs)
-            : undefined
-        if (!waitForListing) {
-          readTimer = timer
-        }
-        read(waitForListing).then(
-          (result) => {
-            clearTimeout(timer)
-            resolve(result)
-          },
-          (error) => {
-            clearTimeout(timer)
-            reject(error)
-          }
-        )
-      })
+    let cancelRead: (() => void) | null = null
     const waitForListing = (): void => {
       recordingWait.current = waitRecords ? waitKey : null
       leave = joinHostModelListingWait(
@@ -258,12 +263,25 @@ export function useHostModelCatalogUpgrade(args: {
         listingWaitTimeoutMs
       )
     }
+    const startRead = (onTimeout: () => void, followUp: boolean): void => {
+      cancelRead = runBoundedHostModelCatalogRead({
+        read: () => read(false),
+        timeoutMs: readTimeoutMs,
+        isStale: () => stale,
+        onTimeout,
+        onResult: (catalog, late) => {
+          apply(catalog, late)
+          if (late) {
+            onListingLanded?.()
+          } else if (followUp && catalog.listingInProgress === true) {
+            waitForListing()
+          }
+        }
+      })
+    }
     if (isHostModelListingWaitInFlight(waitKey)) {
-      // Register a newly chosen target with the host's shared in-flight discovery.
       if (selectedModel) {
-        void readBounded(false, readTimeoutMs)
-          .then((catalog) => apply(catalog))
-          .catch(() => {})
+        startRead(() => {}, false)
       }
       // A joined listing is still pending, so it cannot settle the seed as installed inventory.
       updateOptionState((current) =>
@@ -273,31 +291,17 @@ export function useHostModelCatalogUpgrade(args: {
       )
       waitForListing()
     } else {
-      void readBounded(false, readTimeoutMs)
-        .then((catalog) => {
-          if (stale) {
-            return
-          }
-          apply(catalog)
-          // Only hosts reporting an active listing support the wait parameter.
-          if (catalog.listingInProgress === true) {
-            waitForListing()
-          }
-        })
-        .catch(() => {
-          if (!stale) {
-            apply(null, true)
-          }
-        })
+      startRead(() => apply(null, true), true)
     }
     return () => {
       stale = true
-      clearTimeout(readTimer)
+      cancelRead?.()
       leave?.()
     }
   }, [
     activeOptionRecordRef,
     agent,
+    canRelist,
     catalogVersion,
     enabled,
     fence,
@@ -317,5 +321,5 @@ export function useHostModelCatalogUpgrade(args: {
     waitKey,
     worktree
   ])
-  return { unavailable, demandModelCatalog: recheck }
+  return { unavailable, demandModelCatalog: recheck, retryModelCatalog }
 }

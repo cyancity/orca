@@ -101,10 +101,14 @@ export function useStructuredAgentSessionOptions(args: StructuredAgentSessionOpt
     providerStarting,
     isCurrentContext
   })
-  const modelOption = optionSnapshot.find((row) => row.id === 'model')
+  // Read selectedModel without the display-only fallback so catalog failures never trigger extra RPCs.
+  const realModelOption = structuredAgentSessionOptionSnapshot(renderedView).find(
+    (row) => row.id === 'model'
+  )
   const hostCatalog = useHostModelCatalogUpgrade({
     agent,
-    selectedModel: modelOption?.kind.type === 'select' ? modelOption.kind.currentValue : undefined,
+    selectedModel:
+      realModelOption?.kind.type === 'select' ? realModelOption.kind.currentValue : undefined,
     sessionId,
     target,
     optionCatalog,
@@ -183,12 +187,12 @@ export function useStructuredAgentSessionOptions(args: StructuredAgentSessionOpt
       setStructuredOption
     ]
   )
-  const { demandModelCatalog } = hostCatalog
+  const { demandModelCatalog, retryModelCatalog: relistModelCatalog } = hostCatalog
   const catalogLoadFailed = optionState.catalogLoadFailed === true
   const retryModelCatalog = useCallback(() => {
-    demandModelCatalog()
+    relistModelCatalog()
     rereadOptions()
-  }, [demandModelCatalog, rereadOptions])
+  }, [relistModelCatalog, rereadOptions])
   // The updated CLI lists the models it was too old for.
   const cliUpdate = useNativeChatCliUpdate(target, agent, demandModelCatalog)
   const cliUpdateModels = cliUpdate?.update?.models

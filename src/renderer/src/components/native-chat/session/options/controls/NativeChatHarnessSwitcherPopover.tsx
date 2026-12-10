@@ -103,9 +103,11 @@ function HarnessSwitcherBody({
   onSetOption,
   onClose,
   onNotePick,
+  paneAgent,
   onPaneChange
 }: NativeChatHarnessSwitcherPopoverProps & {
   entries: AgentPickerEntry[]
+  paneAgent: Agent | undefined
   onPaneChange: (agent: Agent) => void
 }): React.JSX.Element {
   const t = useTranslate()
@@ -212,8 +214,10 @@ function HarnessSwitcherBody({
     })
   }
   const activeEntry = entries.find((entry) => entry.agent === activeAgent)
+  const viewedAgent = paneAgent ?? selectedAgent
   const showCatalogFailed =
     Boolean(catalogLoadFailed) &&
+    viewedAgent === activeAgent &&
     (!activeEntry ||
       activeEntry.catalog.origin === 'unknown' ||
       activeEntry.catalog.models.length === 0)
@@ -251,7 +255,7 @@ function HarnessSwitcherBody({
                   onClick={() => {
                     onRetryCatalog?.()
                     if (activeEntry?.ownerKey) {
-                      retryAgentPickerCatalog(activeEntry.ownerKey, activeAgent)
+                      retryAgentPickerCatalog(activeEntry.ownerKey, activeAgent, true)
                     }
                   }}
                 >
@@ -297,6 +301,7 @@ export function NativeChatHarnessSwitcherPopover(
     <HarnessSwitcherBody
       {...props}
       entries={props.harnessSwitch.entries}
+      paneAgent={paneAgent}
       onPaneChange={setPaneAgent}
     />
   ) : (

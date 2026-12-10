@@ -3,8 +3,8 @@ import type { AgentSessionModelCatalogResult } from '../../agent-session-wire'
 // Coalesce picker reads per chat across mounts/effects: sent remote requests cannot be withdrawn.
 // Continue bounded reads while interested joiners remain.
 
-/** Bounded total wait for a host listing; covers one 30s host wait plus transit overhead. */
-export const HOST_MODEL_LISTING_WAIT_TIMEOUT_MS = 35_000
+/** Bounded total wait for a host listing; covers one 30s host wait plus slow remote transit margin. */
+export const HOST_MODEL_LISTING_WAIT_TIMEOUT_MS = 45_000
 
 /** Null when the read failed or timed out. */
 export type HostModelListingJoiner = (catalog: AgentSessionModelCatalogResult | null) => void
@@ -13,6 +13,7 @@ type ListingWait = {
   joiners: Set<HostModelListingJoiner>
   continuation: ReturnType<typeof setTimeout> | null
   timeout: ReturnType<typeof setTimeout> | null
+  timedOut: boolean
   ended: boolean
 }
 type HostModelListingTransport = { close: () => void }
@@ -31,6 +32,14 @@ function listingWaits(owner?: HostModelListingTransport): Map<string, ListingWai
   return owned
 }
 
+const isValidLateCatalog = (
+  catalog: AgentSessionModelCatalogResult | null
+): catalog is AgentSessionModelCatalogResult =>
+  catalog !== null &&
+  catalog.origin !== 'unknown' &&
+  catalog.models.length > 0 &&
+  !catalog.listingInProgress
+
 /** Joins the chat's waiting read, started by `read` only when none is in flight. Returns `leave`. */
 export function joinHostModelListingWait(
   key: string,
@@ -46,12 +55,15 @@ export function joinHostModelListingWait(
       joiners: new Set(),
       continuation: null,
       timeout: null,
+      timedOut: false,
       ended: false
     }
     wait = started
     waits.set(key, started)
-    const finish = (): void => {
-      started.ended = true
+    const detach = (end: boolean): void => {
+      if (end) {
+        started.ended = true
+      }
       if (started.continuation !== null) {
         clearTimeout(started.continuation)
         started.continuation = null
@@ -73,25 +85,40 @@ export function joinHostModelListingWait(
       if (started.ended) {
         return
       }
+      if (started.timedOut) {
+        if (isValidLateCatalog(catalog)) {
+          detach(true)
+          notify(catalog)
+        }
+        return
+      }
       const continues = Boolean(catalog?.listingInProgress && started.joiners.size > 0)
       if (!continues) {
-        finish()
+        detach(true)
       }
       try {
         notify(catalog)
       } finally {
-        if (!started.ended) {
+        if (!started.ended && !started.timedOut) {
           if (catalog?.listingInProgress && started.joiners.size > 0) {
             // A fast host reply must not turn a queued listing into a request spin.
             started.continuation = setTimeout(run, 1_000)
           } else {
-            finish()
+            detach(true)
           }
         }
       }
     }
+    const expire = (): void => {
+      if (started.ended || started.timedOut) {
+        return
+      }
+      started.timedOut = true
+      detach(false)
+      notify(null)
+    }
     const run = (): void => {
-      if (started.ended) {
+      if (started.ended || started.timedOut) {
         return
       }
       started.continuation = null
@@ -100,7 +127,7 @@ export function joinHostModelListingWait(
       )
     }
     if (timeoutMs > 0 && Number.isFinite(timeoutMs)) {
-      started.timeout = setTimeout(() => settle(null), timeoutMs)
+      started.timeout = setTimeout(expire, timeoutMs)
     }
     run()
   }
@@ -128,4 +155,44 @@ export function isHostModelListingWaitInFlight(
   owner?: HostModelListingTransport
 ): boolean {
   return listingWaits(owner).has(key)
+}
+
+/** Bounds a single catalog read while still forwarding a late valid non-empty result if still current. */
+export function runBoundedHostModelCatalogRead(args: {
+  read: () => Promise<AgentSessionModelCatalogResult>
+  timeoutMs: number
+  isStale: () => boolean
+  onTimeout: () => void
+  onResult: (catalog: AgentSessionModelCatalogResult, late: boolean) => void
+}): () => void {
+  let timedOut = false
+  const timer =
+    args.timeoutMs > 0 && Number.isFinite(args.timeoutMs)
+      ? setTimeout(() => {
+          timedOut = true
+          if (!args.isStale()) {
+            args.onTimeout()
+          }
+        }, args.timeoutMs)
+      : undefined
+  void args.read().then(
+    (catalog) => {
+      clearTimeout(timer)
+      if (args.isStale()) {
+        return
+      }
+      if (!timedOut) {
+        args.onResult(catalog, false)
+      } else if (isValidLateCatalog(catalog)) {
+        args.onResult(catalog, true)
+      }
+    },
+    () => {
+      clearTimeout(timer)
+      if (!args.isStale() && !timedOut) {
+        args.onTimeout()
+      }
+    }
+  )
+  return () => clearTimeout(timer)
 }

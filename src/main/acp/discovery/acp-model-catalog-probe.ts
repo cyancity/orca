@@ -53,6 +53,7 @@ type AcpListingConnect<C> = (
   options: AcpAgentConnectionOptions
 ) => C & ProviderAcquisitionConnection
 
+export const ACP_MODEL_CATALOG_PROBE_TIMEOUT_MS = 120_000
 export type AcpModelCatalogProbeDeps = AcpLaunchInvocationDeps & {
   resolveSavedEnvironment?: () => Promise<Record<string, string>>
   probeVersion?: AgentCliVersionReader
@@ -60,6 +61,7 @@ export type AcpModelCatalogProbeDeps = AcpLaunchInvocationDeps & {
   connectSession?: AcpListingConnect<AcpModelCatalogSessionConnection>
   runListing?: typeof runAgentModelCatalogListing
   discardExitWaitMs?: number
+  probeTimeoutMs?: number
 }
 
 /** Uses the same binary, account and scrubbed environment as chats. */
@@ -145,7 +147,8 @@ export function createAcpModelCatalogProbe(
           }
           // Chats send this identity, and some servers list models only to clients they allowlist.
           const connectionOptions = { clientInfo: acpClientInfo(spec) }
-          const run = { label: spec.agent, signal: gate.signal, timeoutMs: null }
+          const timeoutMs = deps.probeTimeoutMs ?? ACP_MODEL_CATALOG_PROBE_TIMEOUT_MS
+          const run = { label: spec.agent, signal: gate.signal, timeoutMs }
           // OMP records every model switch as account usage; starting on the picked model records none.
           const launchedModel =
             spec.launchesWithModel && usesModelSpecificAcpEfforts(spec.agent)
@@ -160,7 +163,7 @@ export function createAcpModelCatalogProbe(
                 env,
                 envToDelete
               },
-              { site: `${spec.agent}-model-catalog-probe`, signal: gate.signal, timeoutMs: null }
+              { site: `${spec.agent}-model-catalog-probe`, signal: gate.signal, timeoutMs }
             )
             current()
             models = await discoveryPolicy.applyLazyCommandConfigModelEfforts(

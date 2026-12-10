@@ -72,28 +72,30 @@ export function structuredAgentSessionShownSnapshot(
   const view = structuredAgentSessionOptionView(state, undefined, {})
   let snapshot = structuredAgentSessionOptionSnapshot(view)
   const trimmedDefault = savedDefaultModel?.trim()
-  if (trimmedDefault && view.catalogLoadFailed === true) {
+  if (view.catalogLoadFailed === true) {
     snapshot = snapshot.map((descriptor) =>
       descriptor.id === 'model' &&
       descriptor.kind.type === 'select' &&
       !descriptor.kind.currentValue &&
       descriptor.kind.choices.length === 0
-        ? {
-            ...descriptor,
-            valueSource: 'default',
-            disabledReason: undefined,
-            kind: {
-              ...descriptor.kind,
-              currentValue: trimmedDefault,
-              choices: [
-                {
-                  value: trimmedDefault,
-                  label: unlistedModelLabel(view.record.agent, trimmedDefault),
-                  description: trimmedDefault
-                }
-              ]
+        ? trimmedDefault
+          ? {
+              ...descriptor,
+              valueSource: 'default',
+              disabledReason: undefined,
+              kind: {
+                ...descriptor.kind,
+                currentValue: trimmedDefault,
+                choices: [
+                  {
+                    value: trimmedDefault,
+                    label: unlistedModelLabel(view.record.agent, trimmedDefault),
+                    description: trimmedDefault
+                  }
+                ]
+              }
             }
-          }
+          : { ...descriptor, disabledReason: undefined }
         : descriptor
     )
   }
