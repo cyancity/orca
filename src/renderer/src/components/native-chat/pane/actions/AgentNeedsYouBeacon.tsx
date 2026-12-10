@@ -9,12 +9,10 @@ import { useTranslate } from '@/i18n/use-translate'
 import { readBots, subscribeToBotChanges } from '@/lib/bot-catalog-snapshot'
 import { selectBotsEnabled } from '@/lib/bots-enabled'
 import { cn } from '@/lib/class-names'
-import { recomputeOn } from '@/lib/recompute-on'
 import { useAppStore } from '@/store'
 import type { AgentType } from '../../../../../../shared/agent-status/contracts/agent-status-types'
 import type { Bot } from '../../../../../../shared/bot-types'
-import { readActivityInboxBots } from '../../../activity/inbox/activity-inbox'
-import { useLiveAccessRequests } from '../../../activity/inbox/use-live-access-requests'
+import { useActivityInboxBotSources } from '../../../activity/inbox/ActivityInboxBotRows'
 import { useAllAgentPaneThreads } from '../../../activity/threads/use-agent-pane-threads'
 import {
   activateAgentNeedsYouItem,
@@ -268,11 +266,7 @@ export function AgentNeedsYouBeacon({
   const allBots = useSyncExternalStore(subscribeToBotChanges, readBots)
   const botsEnabled = useAppStore(selectBotsEnabled)
   const bots = botsEnabled ? allBots : NO_BOTS
-  const botCounts = useMemo(
-    () => recomputeOn([allBots], () => (botsEnabled ? readActivityInboxBots(true) : [])),
-    [botsEnabled, allBots]
-  )
-  const accessRequests = useLiveAccessRequests()
+  const { bots: botCounts, requests: accessRequests } = useActivityInboxBotSources()
 
   const summary = useMemo(
     () =>

@@ -1,11 +1,15 @@
 // @vitest-environment happy-dom
+import { act } from 'react'
 import { cleanup, fireEvent, render } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { TooltipProvider } from '@/components/ui/tooltip'
+import { reviewAccessRequest, type HostAccessRequest } from '@/lib/bot-access-requests'
+import { publishBotNeedsYou, publishBots, setBotHostListing } from '@/lib/bot-catalog-snapshot'
+import { useAppStore } from '@/store'
 import type { AgentStatusEntry } from '../../../../../../shared/agent-status/contracts/agent-status-types'
 import type { Bot } from '../../../../../../shared/bot-types'
 import type { AgentPaneThread } from '../../../activity/threads/activity-thread-types'
-import { AgentNeedsYouBeaconView } from './AgentNeedsYouBeacon'
+import { AgentNeedsYouBeacon, AgentNeedsYouBeaconView } from './AgentNeedsYouBeacon'
 import type { AgentNeedsYouItem } from './agent-needs-you-beacon'
 
 afterEach(() => {
@@ -208,5 +212,71 @@ describe('AgentNeedsYouBeaconView', () => {
 
     expect(onSelectItem).toHaveBeenCalledTimes(1)
     expect(onSelectItem).toHaveBeenCalledWith(second)
+  })
+})
+
+describe('AgentNeedsYouBeacon live store subscriptions', () => {
+  it('updates badge count on publishBotNeedsYou and clears when the bot host goes offline', () => {
+    const prevSettings = useAppStore.getState().settings
+    const bot = makeBot('bot-live-1', 'Triage Bot')
+    setBotHostListing({ hosts: [{ hostId: 'local', state: 'live' }], updateNeeded: [] })
+    publishBots(
+      [bot],
+      { threadReplies: false, webhooks: undefined, needsYou: { [bot.id]: 0 }, needsYouAt: 1_000 },
+      'local'
+    )
+    useAppStore.setState({ settings: { ...prevSettings!, botsEnabled: true } })
+    try {
+      const { container } = render(
+        <TooltipProvider>
+          <AgentNeedsYouBeacon currentAgent="claude" />
+        </TooltipProvider>
+      )
+      expect(container.querySelector('[data-agent-needs-you-badge]')).toBeNull()
+
+      act(() => {
+        publishBotNeedsYou('local', { counts: { [bot.id]: 2 }, at: 2_000 })
+      })
+      expect(container.querySelector('[data-agent-needs-you-badge]')?.textContent).toBe('2')
+
+      act(() => {
+        setBotHostListing({ hosts: [{ hostId: 'local', state: 'offline' }], updateNeeded: [] })
+      })
+      expect(container.querySelector('[data-agent-needs-you-badge]')).toBeNull()
+    } finally {
+      setBotHostListing({ hosts: [], updateNeeded: [] })
+      useAppStore.setState({ settings: prevSettings })
+    }
+  })
+
+  it('hides live access requests when botsEnabled is false', () => {
+    const prevSettings = useAppStore.getState().settings
+    const bot = makeBot('bot-access-1', 'Access Bot')
+    const request: HostAccessRequest = {
+      requestId: 'req-disabled-1',
+      hostId: 'local',
+      botId: bot.id,
+      source: 'slack',
+      workspaceId: 'ws-1',
+      workspaceName: 'Engineering',
+      requester: { id: 'u1', handle: 'alice', name: 'Alice', detail: 'alice@example.com' },
+      createdAt: 3_500,
+      expiresAt: Date.now() + 600_000
+    }
+    setBotHostListing({ hosts: [{ hostId: 'local', state: 'live' }], updateNeeded: [] })
+    publishBots([bot], { threadReplies: false, webhooks: undefined }, 'local')
+    reviewAccessRequest(request)
+    useAppStore.setState({ settings: { ...prevSettings!, botsEnabled: false } })
+    try {
+      const { container } = render(
+        <TooltipProvider>
+          <AgentNeedsYouBeacon currentAgent="claude" />
+        </TooltipProvider>
+      )
+      expect(container.querySelector('[data-agent-needs-you-badge]')).toBeNull()
+    } finally {
+      setBotHostListing({ hosts: [], updateNeeded: [] })
+      useAppStore.setState({ settings: prevSettings })
+    }
   })
 })
