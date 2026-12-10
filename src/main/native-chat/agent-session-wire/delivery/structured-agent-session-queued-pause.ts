@@ -126,7 +126,24 @@ export async function holdRestartedStructuredAgentSessionSends(
 /** Release only the restart pause still present at the writer position. */
 export async function liftStructuredQueueRestartHold(
   journal: Pick<AgentSessionJournal, 'write'>,
+  fence: number,
+  options?: { preserveFailed?: true }
+): Promise<void> {
+  await journal.write({
+    kind: 'queue-resume',
+    fence,
+    onlyRestarted: true,
+    ...(options?.preserveFailed ? { preserveFailed: true as const } : {})
+  })
+}
+
+export async function liftSessionUsageLimitRestartHold(
+  sessions: ReadonlyMap<string, Pick<StructuredAgentSessionHostSession, 'journal'>>,
+  sessionId: string,
   fence: number
 ): Promise<void> {
-  await journal.write({ kind: 'queue-resume', fence, onlyRestarted: true })
+  const session = sessions.get(sessionId)
+  if (session) {
+    await liftStructuredQueueRestartHold(session.journal, fence, { preserveFailed: true })
+  }
 }

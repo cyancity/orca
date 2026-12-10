@@ -98,6 +98,17 @@ it('reads a reset a few days out, with its minutes', () => {
   })
 })
 
+it('rolls an omitted-year reset across a year boundary into the next year', () => {
+  const dec30 = Date.parse('2026-12-30T15:00:00.000Z')
+  const row = new ClaudeUsageLimits(() => dec30).assistant(
+    limitAssistant("You've hit your weekly limit · resets Jan 2, 9am (America/New_York)")
+  )
+  expect(readAgentSessionFailureFact(row?.failure)).toMatchObject({
+    kind: 'usageLimitReached',
+    usageLimit: { window: 'weekly', resetsAt: Date.parse('2027-01-02T14:00:00.000Z') }
+  })
+})
+
 it("never lets the result's limit line override a login failure the turn already typed", () => {
   const row = new ClaudeUsageLimits(() => NOW).result(
     { type: 'result', is_error: true, result: "You've hit your limit · resets 3pm" },

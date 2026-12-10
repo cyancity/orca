@@ -42,6 +42,8 @@ export type OrcadManagedIdleExitPorts = {
   hasDaemon: () => boolean
   agentStates: () => readonly { state: string }[]
   hasChatProviders: () => boolean
+  /** Pending usage-limit auto-continues rely on in-memory polling until reset. */
+  hasPendingUsageLimitContinue?: () => boolean
   hasStagedMigration: () => boolean
   /** Enabled schedules or unsettled runs would be lost on exit. */
   automationsBusy: () => boolean
@@ -82,6 +84,10 @@ export function createOrcadIdleProbes(
       read: () => verdict(ports.agentStates().some((entry) => entry.state === 'working'))
     },
     { name: 'chat-providers', read: () => verdict(ports.hasChatProviders()) },
+    {
+      name: 'usage-limit-continue',
+      read: () => verdict(ports.hasPendingUsageLimitContinue?.() === true)
+    },
     { name: 'migration', read: () => verdict(ports.hasStagedMigration()) },
     { name: 'automations', read: () => verdict(ports.automationsBusy()) },
     { name: 'emulators', read: async () => verdict(await ports.emulatorsBusy()) },

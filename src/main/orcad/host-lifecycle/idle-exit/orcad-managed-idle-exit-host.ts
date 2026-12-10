@@ -78,6 +78,8 @@ async function startOrcadManagedIdleExit(
   const idleRecord = createIdleStopRecordOwnership(input.userDataPath)
   const hasChatProviders = (): boolean =>
     (getStructuredAgentSessionHost()?.chatSessionCount() ?? 0) > 0
+  const hasPendingUsageLimitContinue = (): boolean =>
+    getStructuredAgentSessionHost()?.hasPendingUsageLimitContinue() === true
   const ports: OrcadManagedIdleExitPorts = {
     readClientActivity: () => input.rpc.readClientActivity(),
     listTerminals: () => getLocalPtyProvider().listProcesses(),
@@ -85,6 +87,7 @@ async function startOrcadManagedIdleExit(
     hasDaemon: () => getDaemonEndpointFacts() !== null,
     agentStates: input.agentStates,
     hasChatProviders,
+    hasPendingUsageLimitContinue,
     hasStagedMigration: input.hasStagedMigration,
     automationsBusy: input.automationsBusy,
     emulatorsBusy: input.emulatorsBusy,
@@ -117,6 +120,7 @@ async function startOrcadManagedIdleExit(
       const activity = input.rpc.readClientActivity()
       if (
         hasChatProviders() ||
+        hasPendingUsageLimitContinue() ||
         activity.openConnections > 0 ||
         activity.requestsInFlight > 0 ||
         activity.lastRequestAt > evidence.quietSince

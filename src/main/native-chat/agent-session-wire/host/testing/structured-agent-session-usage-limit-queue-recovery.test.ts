@@ -21,6 +21,9 @@ import {
 import { eventually } from './structured-agent-session-queued-message-rig-provider.test-fixture'
 import { appendUsageLimitedTurn } from './structured-agent-session-usage-limited-turn.test-fixture'
 import { usageLimitContinueMutation } from '../../recovery/structured-agent-session-usage-limit-continue-message'
+import { usageLimitCutContinuable } from '../../recovery/structured-agent-session-usage-limit-disposition'
+import { computeAgentSessionPayloadFingerprint } from '../../../../../shared/agent-session/lifecycle/operations/agent-session-mutation-envelope'
+import { agentSessionRecordFixture } from '../../../testing/agent-session-record-test-fixture'
 
 const RESET = NOW + 60_000
 let rig: QueuedMessageTestRig | undefined
@@ -364,3 +367,225 @@ it.each([
     expect(await host.readUsageLimitContinue(SESSION)).toMatchObject({ state: 'failed' })
   }
 )
+
+async function queuePersonalCardBehindUsageLimit(
+  current: QueuedMessageTestRig,
+  journal: Awaited<ReturnType<QueuedMessageTestRig['host']['conversation']>>['journal'],
+  fence: number,
+  text: string,
+  turnName: string
+): Promise<string> {
+  await journal.appendItem(
+    { provider: 'orca', clientMessageId: turnName },
+    {
+      kind: 'turn',
+      turnId: turnName,
+      providerTurnId: turnName,
+      state: 'running',
+      startedAt: NOW
+    },
+    { fence, turnScope: AGENT_JOURNAL_THREAD_SCOPE }
+  )
+  const personal = await current.send(text, 'queue-if-active', { fence }).result
+  if (!personal.ok || !('queued' in personal.value)) {
+    throw new Error('Expected personal message to queue behind running turn')
+  }
+  await appendUsageLimitedTurn(journal, { fence, resetsAt: RESET, name: turnName })
+  return personal.value.queued.messageId
+}
+
+it('lifts a cold-reopen restart pause for a personal queued message after usage-limit auto-continue succeeds', async () => {
+  const { current, fence, host, journal, pass, rest } = await relaunchedChat()
+  const card = await queuePersonalCardBehindUsageLimit(
+    current,
+    journal,
+    fence(),
+    'follow up after reset',
+    'usage-limited-personal'
+  )
+  await rest()
+  // Simulate cold-reopen restart hold on the waiting personal card.
+  await journal.markQueueReopen(fence())
+  const pausesBefore = await journal.queuedMessages.pauses()
+  expect(pausesBefore.some((pause) => pause.reason === 'failed')).toBe(true)
+  expect(pausesBefore.some((pause) => pause.reason === 'restarted')).toBe(true)
+
+  expect(await pass(5_000, reading(0, NOW + 5_000))).toEqual([])
+  const sent = await pass(75_000, reading(0, NOW + 75_000))
+  expect(sent).toHaveLength(1)
+  const id = sent[0]!.clientMessageId
+  await eventually(async () => expect((await current.submission(id))?.handedOverAt).toBeDefined())
+  // Must stay queued while the continuation turn is still running.
+  expect(await current.handoff(card)).toBeUndefined()
+
+  await current.settleAccepted(id, 'continued-personal')
+  await journal.appendItem(
+    { provider: 'codex', threadId: THREAD, turnId: 'completed-continue-personal', ordinal: 0 },
+    {
+      kind: 'turn',
+      turnId: 'completed-continue-personal',
+      userItemId: agentJournalSubmissionKey(id),
+      state: 'completed',
+      outcome: 'success',
+      startedAt: NOW + 75_000,
+      completedAt: NOW + 75_000
+    },
+    { fence: fence(), turnScope: AGENT_JOURNAL_THREAD_SCOPE }
+  )
+  await eventually(async () => expect((await current.handoff(card))?.handedOverAt).toBeDefined())
+  const pausesAfter = await journal.queuedMessages.pauses()
+  expect(pausesAfter.some((pause) => pause.reason === 'restarted')).toBe(false)
+  expect(host.hasPendingUsageLimitContinue()).toBe(false)
+})
+
+it('never lifts manual stopped or cleared pauses when usage-limit auto-continue runs', async () => {
+  // 1. Manual Stop pause must survive usage-limit auto-continue.
+  {
+    const { current, fence, journal, pass, rest } = await relaunchedChat()
+    const card = await queuePersonalCardBehindUsageLimit(
+      current,
+      journal,
+      fence(),
+      'wait for manual resume after stop',
+      'usage-limited-stopped'
+    )
+    await journal.appendStopEvent({ reason: 'user-stop' }, fence())
+    await rest()
+    await journal.markQueueReopen(fence())
+    const pausesBefore = await journal.queuedMessages.pauses()
+    expect(pausesBefore.some((pause) => pause.reason === 'stopped')).toBe(true)
+    expect(pausesBefore.some((pause) => pause.reason === 'restarted')).toBe(true)
+
+    expect(await pass(5_000, reading(0, NOW + 5_000))).toEqual([])
+    const sent = await pass(75_000, reading(0, NOW + 75_000))
+    expect(sent).toHaveLength(1)
+    const id = sent[0]!.clientMessageId
+    await eventually(async () => expect((await current.submission(id))?.handedOverAt).toBeDefined())
+    await current.settleAccepted(id, 'continued-stopped')
+    await journal.appendItem(
+      { provider: 'codex', threadId: THREAD, turnId: 'completed-continue-stopped', ordinal: 0 },
+      {
+        kind: 'turn',
+        turnId: 'completed-continue-stopped',
+        userItemId: agentJournalSubmissionKey(id),
+        state: 'completed',
+        outcome: 'success',
+        startedAt: NOW + 75_000,
+        completedAt: NOW + 75_000
+      },
+      { fence: fence(), turnScope: AGENT_JOURNAL_THREAD_SCOPE }
+    )
+    await current.host.wakeQueuedMessages(SESSION)
+    await new Promise((resolve) => setTimeout(resolve, 100))
+    expect(await current.handoff(card)).toBeUndefined()
+    const pausesAfter = await journal.queuedMessages.pauses()
+    expect(pausesAfter.some((pause) => pause.reason === 'stopped')).toBe(true)
+    await current.dispose()
+    rig = undefined
+  }
+
+  // 2. Manual /clear pause must survive usage-limit auto-continue.
+  {
+    const { current, fence, host, journal, pass, rest } = await relaunchedChat()
+    const card = await queuePersonalCardBehindUsageLimit(
+      current,
+      journal,
+      fence(),
+      'wait for manual resume after clear',
+      'usage-limited-before-clear'
+    )
+    const cleared = await host.conversationCommand(QUEUED_RIG_CALLER, {
+      envelope: {
+        sessionId: SESSION,
+        clientOperationId: hostTestOperationId(),
+        expectedRuntimeFence: fence(),
+        payloadFingerprint: computeAgentSessionPayloadFingerprint({
+          method: 'agentSession.conversationCommand',
+          sessionId: SESSION,
+          fields: { command: 'clear' }
+        })
+      },
+      command: 'clear'
+    })
+    expect(cleared).toMatchObject({ ok: true })
+    // Append a new usage-limited turn after /clear so auto-continue has an active cut.
+    await appendUsageLimitedTurn(journal, {
+      fence: fence(),
+      resetsAt: RESET,
+      name: 'usage-limited-after-clear'
+    })
+    await rest()
+    await journal.markQueueReopen(fence())
+    const pausesBefore = await journal.queuedMessages.pauses()
+    expect(pausesBefore.some((pause) => pause.reason === 'cleared')).toBe(true)
+    expect(pausesBefore.some((pause) => pause.reason === 'restarted')).toBe(true)
+
+    expect(await pass(5_000, reading(0, NOW + 5_000))).toEqual([])
+    const sent = await pass(75_000, reading(0, NOW + 75_000))
+    expect(sent).toHaveLength(1)
+    const id = sent[0]!.clientMessageId
+    await eventually(async () => expect((await current.submission(id))?.handedOverAt).toBeDefined())
+    await current.settleAccepted(id, 'continued-cleared')
+    await journal.appendItem(
+      { provider: 'codex', threadId: THREAD, turnId: 'completed-continue-cleared', ordinal: 0 },
+      {
+        kind: 'turn',
+        turnId: 'completed-continue-cleared',
+        userItemId: agentJournalSubmissionKey(id),
+        state: 'completed',
+        outcome: 'success',
+        startedAt: NOW + 75_000,
+        completedAt: NOW + 75_000
+      },
+      { fence: fence(), turnScope: AGENT_JOURNAL_THREAD_SCOPE }
+    )
+    await host.wakeQueuedMessages(SESSION)
+    await new Promise((resolve) => setTimeout(resolve, 100))
+    expect(await current.handoff(card)).toBeUndefined()
+    const pausesAfter = await journal.queuedMessages.pauses()
+    expect(pausesAfter.some((pause) => pause.reason === 'cleared')).toBe(true)
+  }
+})
+
+it('passes record executionHostId to isWorkspaceAsleep so another sleeping host does not suppress auto-continue', () => {
+  const remoteHostId = 'ssh:remote-1' as const
+  const record = agentSessionRecordFixture({
+    sessionId: SESSION,
+    location: {
+      workspaceId: 'ws-shared',
+      executionHostId: remoteHostId,
+      wslDistro: null
+    }
+  })
+  const calls: [string, string | undefined][] = []
+  let sleepingHost: string = 'local'
+  const host = {
+    store: {
+      hostId: remoteHostId,
+      getRecord: () => record,
+      listVisibleSessionIds: () => [SESSION],
+      listBackgroundSessionIds: () => [],
+      isSessionTabVisible: () => true,
+      isSessionInBackground: () => false,
+      cancelUsageLimitContinue: async () => record,
+      clearUsageLimitContinueCancel: async () => record
+    },
+    usageLimitAutoContinue: {
+      isEnabled: () => true,
+      isWorkspaceAsleep: (workspaceId: string, hostId?: string) => {
+        calls.push([workspaceId, hostId])
+        return workspaceId === 'ws-shared' && hostId === sleepingHost
+      },
+      subscribe: () => () => {}
+    }
+  }
+  const cut = { turnItemId: 'turn-1', resetsAt: RESET, chain: 0, fence: 1, turnEndedAt: NOW }
+
+  // Another host ('local') is asleep, not 'ssh:remote-1' -> must remain continuable.
+  expect(usageLimitCutContinuable(host, SESSION, cut)).toBe(true)
+  expect(calls).toEqual([['ws-shared', remoteHostId]])
+
+  // Target host ('ssh:remote-1') is asleep -> must be suppressed.
+  sleepingHost = remoteHostId
+  expect(usageLimitCutContinuable(host, SESSION, cut)).toBe(false)
+})

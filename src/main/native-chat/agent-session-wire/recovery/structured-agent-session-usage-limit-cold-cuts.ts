@@ -39,6 +39,12 @@ export class UsageLimitColdCuts {
     return this.cuts.has(id)
   }
 
+  hasUnread(visible: readonly string[]): boolean {
+    return visible.some(
+      (id) => !this.deps.sessions.has(id) && !this.cuts.has(id) && !this.failures.has(id)
+    )
+  }
+
   /** The cut as the journal stands now, with a switch standing in for an unknown reset. */
   async read(id: string, cold = false): Promise<HostUsageLimitCut | null> {
     const cut = await this.readJournal(id, cold)

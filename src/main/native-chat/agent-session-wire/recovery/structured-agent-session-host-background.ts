@@ -31,6 +31,7 @@ import {
   eligibleAccountSwitchCut,
   type AccountSwitchVerdict
 } from './structured-agent-session-switch-verdicts'
+import { liftSessionUsageLimitRestartHold } from '../delivery/structured-agent-session-queued-pause'
 
 export type { AccountSwitchVerdict }
 
@@ -240,16 +241,15 @@ export function start(
     'publishStatus' | 'readUsageLimitCut' | 'reobserveTurnEnd'
   >
 ): StructuredAgentSessionUsageLimitContinue {
+  const { journalDatabase } = context.deps
   const readLoadedSweepCut = (id: string) => delivery.readUsageLimitCut(id, true)
   const limit = new StructuredAgentSessionUsageLimitContinue({
     host: context.deps,
     sessions: context.sessions,
     readLoadedCut: readLoadedSweepCut,
-    readSavedCut: (id) => readSavedUsageLimitSweepCut(context.deps.journalDatabase, id),
-    readUsageLimitCandidates: (sessionIds) =>
-      readUsageLimitCandidateSessions(context.deps.journalDatabase, sessionIds),
-    readMigratedSavedCut: (id, options) =>
-      readMigratedSavedUsageLimitCut(context.deps.journalDatabase, id, options),
+    readSavedCut: (id) => readSavedUsageLimitSweepCut(journalDatabase, id),
+    readUsageLimitCandidates: (ids) => readUsageLimitCandidateSessions(journalDatabase, ids),
+    readMigratedSavedCut: (id, opt) => readMigratedSavedUsageLimitCut(journalDatabase, id, opt),
     serialize: context.serialize,
     agentHasOpenWork: async (id, fence) => {
       if (context.sessions.get(id)?.child?.fence !== fence) {
@@ -259,6 +259,7 @@ export function start(
       return structuredAgentSessionChildHasOpenWork(work, await work.currentWork())
     },
     send: (params) => host.send({ callerKey: 'trusted-local:usage-limit-continue' }, params),
+    liftRestartHold: (id, fence) => liftSessionUsageLimitRestartHold(context.sessions, id, fence),
     publish: delivery.publishStatus,
     accountSwitch: createAccountSwitchController(
       context,

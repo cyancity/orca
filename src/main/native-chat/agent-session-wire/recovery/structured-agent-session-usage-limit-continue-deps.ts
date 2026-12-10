@@ -31,6 +31,8 @@ export type UsageLimitContinueDeps = UsageLimitCutReads & {
   send: (
     params: Parameters<typeof sendStructuredAgentSessionTurn>[2]
   ) => ReturnType<typeof sendStructuredAgentSessionTurn>
+  /** Clear a cold-reopen restart pause after an admitted auto-continue while preserving failed/manual pauses. */
+  liftRestartHold?: (id: string, fence: number) => Promise<void>
   publish: (id: string) => void
   now: () => number
 }

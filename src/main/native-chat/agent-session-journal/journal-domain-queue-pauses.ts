@@ -8,6 +8,7 @@ import {
 } from './queued-messages/queued-message-pause'
 import { JOURNAL_SQL_ACCEPTED_INPUT_COLUMNS } from './journal-sql-accepted-inputs'
 import type { SqliteRow } from '../../sqlite/sqlite-statement'
+import { readJournalDomainQueuePauses } from './journal-domain-queue-reads'
 import { readJournalDomainQueueFailure } from './journal-domain-queue-failures'
 import { invalidateJournalDomainQueue } from './journal-domain-queue-revision'
 import { JournalSqlScope } from './journal-sql-scope'
@@ -147,4 +148,59 @@ export function writeJournalDomainQueueReopenMark(
     throw new Error('journal queue reopen targets a retired chat epoch')
   }
   invalidateJournalDomainQueue(db, target, sequence)
+}
+
+/** Decide whether a queue-resume command should update resumed_sequence, clear only reopened_sequence, or skip. */
+export function resolveJournalDomainQueueResumeMode(
+  pauses: readonly { reason: string }[],
+  operation: { onlyRestarted?: true; preserveFailed?: true }
+): 'skip' | 'clear-reopen' | 'resume' {
+  if (!operation.onlyRestarted) {
+    return 'resume'
+  }
+  const hasRestarted = pauses.some((pause) => pause.reason === 'restarted')
+  const blockedByOther = pauses.some(
+    (pause) =>
+      pause.reason !== 'restarted' && !(operation.preserveFailed && pause.reason === 'failed')
+  )
+  if (!hasRestarted || blockedByOther) {
+    return 'skip'
+  }
+  return operation.preserveFailed ? 'clear-reopen' : 'resume'
+}
+
+function writeJournalDomainQueueResume(
+  db: Database.Database,
+  target: Target,
+  mode: 'clear-reopen' | 'resume',
+  sequence: number
+): void {
+  if (mode === 'clear-reopen') {
+    db.prepare(
+      'UPDATE journal_chat_state SET queue_reopened_sequence=0 WHERE session_id=? AND epoch=?'
+    ).run(target.sessionId, target.epoch)
+  } else {
+    db.prepare(
+      'UPDATE journal_chat_state SET queue_resumed_sequence=? WHERE session_id=? AND epoch=?'
+    ).run(sequence, target.sessionId, target.epoch)
+  }
+}
+
+export function applyJournalDomainQueueResume(
+  db: Database.Database,
+  target: Target,
+  operation: { onlyRestarted?: true; preserveFailed?: true },
+  reopenFloor: AgentJournalCursor | null,
+  write: (apply: (sequence: number) => void) => AgentJournalCursor
+): AgentJournalCursor | null {
+  const mode = operation.onlyRestarted
+    ? resolveJournalDomainQueueResumeMode(
+        readJournalDomainQueuePauses(db, target, reopenFloor),
+        operation
+      )
+    : 'resume'
+  if (mode === 'skip') {
+    return null
+  }
+  return write((sequence) => writeJournalDomainQueueResume(db, target, mode, sequence))
 }
