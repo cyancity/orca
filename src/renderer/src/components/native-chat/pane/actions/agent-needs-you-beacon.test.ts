@@ -184,4 +184,116 @@ describe('collectAgentNeedsYouItems and badge formatting', () => {
       useAppStore.setState({ setRightSidebarTab: prevTab, setRightSidebarOpen: prevOpen })
     }
   })
+
+  it('shows "state · explanation" for OSC 7501 messages and only "state" when no explanation exists', () => {
+    const oscWaitingEntry: AgentStatusEntry = {
+      state: 'waiting',
+      prompt: '',
+      updatedAt: 5_000,
+      stateStartedAt: 4_500,
+      agentType: 'claude',
+      paneKey: 'osc-wait:l1',
+      terminalTitle: 'Terminal 3',
+      stateHistory: [],
+      toolInput: 'Confirm prod deploy?',
+      programStatus: {
+        state: 'blocked',
+        kind: 'question',
+        message: 'Confirm prod deploy?',
+        observedAt: 5_000
+      }
+    }
+    const oscWaiting = makeThread('osc-wait:l1', 'waiting', {
+      latestTimestamp: 5_000,
+      responsePreview: '',
+      currentAgentEntry: oscWaitingEntry,
+      paneEntry: oscWaitingEntry
+    })
+
+    const oscBlockedEntry: AgentStatusEntry = {
+      state: 'blocked',
+      prompt: '',
+      updatedAt: 4_000,
+      stateStartedAt: 3_500,
+      agentType: 'claude',
+      paneKey: 'osc-block:l1',
+      terminalTitle: 'Terminal 2',
+      stateHistory: [],
+      toolInput: 'Re-authenticate CLI',
+      programStatus: {
+        state: 'blocked',
+        kind: 'auth',
+        message: 'Re-authenticate CLI',
+        observedAt: 4_000
+      }
+    }
+    const oscBlocked = makeThread('osc-block:l1', 'blocked', {
+      latestTimestamp: 4_000,
+      responsePreview: '',
+      currentAgentEntry: oscBlockedEntry,
+      paneEntry: oscBlockedEntry
+    })
+
+    const noDescriptionEntry: AgentStatusEntry = {
+      state: 'waiting',
+      prompt: '',
+      updatedAt: 3_000,
+      stateStartedAt: 2_500,
+      agentType: 'claude',
+      paneKey: 'no-desc:l1',
+      terminalTitle: 'Terminal 1',
+      stateHistory: []
+    }
+    const noDescription = makeThread('no-desc:l1', 'waiting', {
+      latestTimestamp: 3_000,
+      responsePreview: '',
+      currentAgentEntry: noDescriptionEntry,
+      paneEntry: noDescriptionEntry
+    })
+
+    const dupLabelEntry: AgentStatusEntry = {
+      state: 'waiting',
+      prompt: '',
+      updatedAt: 2_000,
+      stateStartedAt: 1_500,
+      agentType: 'claude',
+      paneKey: 'dup-label:l1',
+      terminalTitle: 'Terminal 4',
+      stateHistory: [],
+      programStatus: {
+        state: 'blocked',
+        kind: 'question',
+        message: 'Waiting for input',
+        observedAt: 2_000
+      }
+    }
+    const dupLabel = makeThread('dup-label:l1', 'waiting', {
+      latestTimestamp: 2_000,
+      responsePreview: '',
+      currentAgentEntry: dupLabelEntry,
+      paneEntry: dupLabelEntry
+    })
+
+    const hookWithPreview = makeThread('hook-preview:l1', 'waiting', {
+      latestTimestamp: 1_000,
+      responsePreview: 'Approve running `pnpm check:changed`?'
+    })
+
+    const summary = collectAgentNeedsYouItems({
+      threads: [oscWaiting, oscBlocked, noDescription, dupLabel, hookWithPreview],
+      bots: [],
+      botCounts: [],
+      accessRequests: [],
+      state: useAppStore.getState(),
+      t: translate
+    })
+
+    expect(summary.items.map((item) => [item.key, item.detail])).toEqual([
+      ['agent:osc-wait:l1', 'Waiting for input · Confirm prod deploy?'],
+      ['agent:osc-block:l1', 'Blocked · Re-authenticate CLI'],
+      ['agent:no-desc:l1', 'Waiting for input'],
+      ['agent:dup-label:l1', 'Waiting for input'],
+      ['agent:hook-preview:l1', 'Waiting for input · Approve running pnpm check:changed?']
+    ])
+  })
 })
