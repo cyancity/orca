@@ -215,6 +215,108 @@ describe('AgentNeedsYouBeaconView', () => {
     expect(onSelectItem).toHaveBeenCalledTimes(1)
     expect(onSelectItem).toHaveBeenCalledWith(second)
   })
+
+  it('does not auto-reopen the popover after dropping from multiple items to 1 and back to 2 (or after hideWhenIdle)', () => {
+    const first: AgentNeedsYouItem = {
+      kind: 'agent',
+      key: 'agent:t1:l1',
+      at: 4_000,
+      title: 'Refactor parser',
+      detail: 'Waiting for input · core',
+      status: 'waiting',
+      agentType: 'claude',
+      thread: makeThread('t1:l1', 'waiting'),
+      bot: null
+    }
+    const second: AgentNeedsYouItem = {
+      kind: 'bot-items',
+      key: 'bot:local:bot-1',
+      at: 3_000,
+      title: 'Release Bot',
+      detail: '2 items need you',
+      count: 2,
+      bot: makeBot('bot-1', 'Release Bot')
+    }
+
+    const view = render(
+      <TooltipProvider>
+        <AgentNeedsYouBeaconView
+          items={[first, second]}
+          totalCount={3}
+          onSelectItem={vi.fn()}
+          onOpenActivity={vi.fn()}
+        />
+      </TooltipProvider>
+    )
+    fireEvent.click(
+      view.container.querySelector<HTMLButtonElement>('[data-agent-needs-you-beacon]')!
+    )
+    expect(document.querySelector('[data-agent-needs-you-popover]')).not.toBeNull()
+
+    view.rerender(
+      <TooltipProvider>
+        <AgentNeedsYouBeaconView
+          items={[first]}
+          totalCount={1}
+          onSelectItem={vi.fn()}
+          onOpenActivity={vi.fn()}
+        />
+      </TooltipProvider>
+    )
+    expect(document.querySelector('[data-agent-needs-you-popover]')).toBeNull()
+
+    view.rerender(
+      <TooltipProvider>
+        <AgentNeedsYouBeaconView
+          items={[first, second]}
+          totalCount={3}
+          onSelectItem={vi.fn()}
+          onOpenActivity={vi.fn()}
+        />
+      </TooltipProvider>
+    )
+    expect(document.querySelector('[data-agent-needs-you-popover]')).toBeNull()
+
+    view.rerender(
+      <TooltipProvider>
+        <AgentNeedsYouBeaconView
+          items={[]}
+          totalCount={0}
+          hideWhenIdle={false}
+          onSelectItem={vi.fn()}
+          onOpenActivity={vi.fn()}
+        />
+      </TooltipProvider>
+    )
+    fireEvent.click(
+      view.container.querySelector<HTMLButtonElement>('[data-agent-needs-you-beacon]')!
+    )
+    expect(document.querySelector('[data-agent-needs-you-popover]')).not.toBeNull()
+
+    view.rerender(
+      <TooltipProvider>
+        <AgentNeedsYouBeaconView
+          items={[]}
+          totalCount={0}
+          hideWhenIdle
+          onSelectItem={vi.fn()}
+          onOpenActivity={vi.fn()}
+        />
+      </TooltipProvider>
+    )
+    view.rerender(
+      <TooltipProvider>
+        <AgentNeedsYouBeaconView
+          items={[]}
+          totalCount={0}
+          hideWhenIdle={false}
+          onSelectItem={vi.fn()}
+          onOpenActivity={vi.fn()}
+        />
+      </TooltipProvider>
+    )
+    expect(document.querySelector('[data-agent-needs-you-popover]')).toBeNull()
+  })
 })
 
 describe('AgentNeedsYouBeacon live store subscriptions', () => {

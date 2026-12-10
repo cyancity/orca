@@ -95,11 +95,16 @@ export const AgentNeedsYouBeaconView = memo(function AgentNeedsYouBeaconView({
   const [open, setOpen] = useState(false)
   const badgeText = formatNeedsYouBadgeCount(totalCount)
   const hasNeedsYou = badgeText !== null
-  if (hideWhenIdle && !hasNeedsYou) {
-    return null
-  }
   const primaryItem = items[0]
   const singleTarget = items.length === 1 ? primaryItem : null
+  const hiddenIdle = hideWhenIdle && !hasNeedsYou
+  const popoverAvailable = !hiddenIdle && !singleTarget
+  if (!popoverAvailable && open) {
+    setOpen(false)
+  }
+  if (hiddenIdle) {
+    return null
+  }
 
   const ariaLabel = hasNeedsYou
     ? singleTarget
@@ -154,7 +159,7 @@ export const AgentNeedsYouBeaconView = memo(function AgentNeedsYouBeaconView({
   }
 
   return (
-    <Popover open={open} onOpenChange={setOpen}>
+    <Popover open={popoverAvailable && open} onOpenChange={setOpen}>
       <PopoverTrigger asChild>
         <button
           type="button"
