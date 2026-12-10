@@ -96,7 +96,14 @@ it('passes a finite timeout to CLI version probing instead of null', async () =>
     modelDiscovery: {
       kind: 'command' as const,
       args: ['models'],
-      parse: () => [{ id: 'anthropic/claude-opus-4-5', label: 'Claude Opus 4.5', isDefault: true }],
+      parse: () => [
+        {
+          id: 'anthropic/claude-opus-4-5',
+          label: 'Claude Opus 4.5',
+          isDefault: true,
+          efforts: []
+        }
+      ],
       listingNamesConfiguredModel: false
     }
   }

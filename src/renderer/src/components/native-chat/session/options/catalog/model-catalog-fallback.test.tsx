@@ -381,7 +381,7 @@ it('does not fire onListingLanded when the hook becomes stale while settling a l
   let unmountHook!: () => void
   const catalog = structuredAgentSessionSeedCatalog('omp')!
   function ProbeHook() {
-    const activeRef = useRef(createStructuredAgentSessionOptionState(catalog, 'omp').record)
+    const activeRef = useRef(createStructuredAgentSessionOptionState('omp', catalog).record)
     useHostModelCatalogUpgrade({
       agent: 'omp',
       sessionId: 's-stale-landed',
